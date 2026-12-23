@@ -181,6 +181,11 @@ def test_offline_demo_questions_run(con, question):
     assert answer.answered and answer.rows and answer.chart
 
 
+def test_offline_demo_shows_a_verified_answer(con):
+    answer = ask("What is the repeat customer rate for 2025?", con.cursor(), OfflineDemoLLM())
+    assert answer.answered and answer.source == "verified" and "reviewed by" in answer.provenance
+
+
 def test_gold_queries_pass_the_guard_unchanged(con):
     cases = json.loads((ROOT / "eval" / "questions.json").read_text())
     gold = [c for c in cases if "gold_sql" in c]
@@ -281,7 +286,7 @@ def test_mcp_tools_work_end_to_end():
     import mcp_server
 
     assert {t.name for t in asyncio.run(mcp_server.mcp.list_tools())} == {
-        "get_catalog", "query_metrics", "get_schema", "run_query"
+        "get_catalog", "query_metrics", "list_verified_queries", "run_verified_query", "get_schema", "run_query"
     }
     assert "Table orders" in mcp_server.get_schema()
     ok = mcp_server.run_query("SELECT COUNT(*) AS n FROM customers")
@@ -452,12 +457,12 @@ def test_question_set_is_well_formed():
     cases = json.loads((ROOT / "eval" / "questions.json").read_text())
     ids = [c["id"] for c in cases]
     questions = [c["question"] for c in cases]
-    assert len(ids) == len(set(ids)) == 67 and len(set(questions)) == 67
-    tiers = ("easy", "medium", "hard", "refuse", "followup", "relative", "clarify")
+    assert len(ids) == len(set(ids)) == 81 and len(set(questions)) == 81
+    tiers = ("easy", "medium", "hard", "refuse", "followup", "relative", "clarify", "verified")
     assert all(c["split"] in ("dev", "test") and c["tier"] in tiers for c in cases)
     kinds = [("gold_sql" in c) + bool(c.get("expect_refusal")) + bool(c.get("expect_clarify")) for c in cases]
     assert set(kinds) == {1}
-    assert sum(c["split"] == "test" for c in cases) == 40
+    assert sum(c["split"] == "test" for c in cases) == 48
     assert all(c.get("history") for c in cases if c["tier"] == "followup")
 
 

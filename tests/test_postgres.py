@@ -137,6 +137,27 @@ def test_every_metric_and_dimension_agrees_with_duckdb(pg, duck):
     assert checked == len(MODEL.metrics) + sum(len(MODEL.dimensions_for(m)) for m in MODEL.metrics) >= 100
 
 
+def test_every_verified_query_agrees_with_duckdb(pg, duck):
+    from run_eval import same_result
+
+    def verified(database, request):
+        sql = check_sql(MODEL.verified.render(request)[1], TABLES, dialect=database.dialect, read=MODEL.dialect)
+        return database.run(sql)[1]
+
+    checked = 0
+    for query in MODEL.verified.queries.values():
+        tries = [query.example_params()]
+        if "year" in tries[0]:
+            tries += [{"year": 2024}, {"year": 2019}]  # 2019 has no orders: empty, never a division error
+        else:
+            tries += [{p.name: p.minimum for p in query.parameters}, {p.name: 100 for p in query.parameters}]
+        for params in tries:
+            request = {"name": query.name, "params": params}
+            assert same_result(verified(pg, request), verified(duck, request)), request
+            checked += 1
+    assert checked == 3 * len(MODEL.verified) == 18
+
+
 def test_governed_blind_replies_pass_on_postgres(pg, duck):
     """The model's saved governed requests give reference-correct answers on PostgreSQL too."""
     from run_eval import load_cases, matches_reference

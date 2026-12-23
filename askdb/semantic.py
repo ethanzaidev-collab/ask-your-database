@@ -15,6 +15,8 @@ from typing import Any
 
 import yaml
 
+from .verified import VerifiedLibrary
+
 DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "semantic" / "shop.yml"
 OPERATORS = ("=", "!=", ">", ">=", "<", "<=", "in", "between")
 MAX_LIMIT = 200
@@ -88,6 +90,7 @@ class SemanticModel:
             )
             for name, m in data.get("metrics", {}).items()
         }
+        self.verified = VerifiedLibrary(data.get("verified_queries"), self.dialect)
         self._parents: dict[str, list[tuple[str, str]]] = {}
         for join in data.get("joins", []):
             self._parents.setdefault(join["from"], []).append((join["to"], join["on"]))

@@ -14,6 +14,7 @@ except ImportError:  # SDK 1.x used the name FastMCP for the same class
 from askdb.database import open_database
 from askdb.guard import UnsafeSQL, check_sql
 from askdb.semantic import SemanticError, load_model
+from askdb.verified import VerifiedError
 
 mcp = MCPServer("ask-your-database")
 MAX_ROWS = 200
@@ -66,6 +67,23 @@ def query_metrics(
     except SemanticError as err:
         return {"error": f"Request rejected: {err}"}
     return _run(sql, written_in=model.dialect)
+
+
+@mcp.tool()
+def list_verified_queries() -> str:
+    """Queries an analyst has reviewed for specific recurring questions, with their parameters. Check these first."""
+    return load_model().verified.list_text()
+
+
+@mcp.tool()
+def run_verified_query(name: str, params: dict | None = None) -> dict:
+    """Run a verified query unchanged. Use it when the question asks exactly what the query answers."""
+    model = load_model()
+    try:
+        query, sql = model.verified.render({"name": name, "params": params or {}})
+    except VerifiedError as err:
+        return {"error": f"Request rejected: {err}"}
+    return {**_run(sql, written_in=model.dialect), "verified": query.provenance}
 
 
 @mcp.tool()

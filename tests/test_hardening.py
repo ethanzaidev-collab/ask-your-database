@@ -158,7 +158,7 @@ def test_agent_survives_malformed_replies(con):
     rng = random.Random(20261223)
     replies = list(RAW)
     replies += [json.dumps({key: value}) for key, value in itertools.product(
-        ("semantic", "sql", "clarify", "options", "reason", "chart"), WEIRD)]
+        ("verified", "semantic", "sql", "clarify", "options", "reason", "chart"), WEIRD)]
     for _ in range(250):
         request = {key: rng.choice(WEIRD) for key in rng.sample(["metrics", "dimensions", "filters", "order_by", "limit"], rng.randint(0, 5))}
         if rng.random() < 0.6:

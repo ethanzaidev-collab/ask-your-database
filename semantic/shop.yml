@@ -90,3 +90,106 @@ metrics:
     description: Average current list price of products.
     base: products
     sql: "AVG(products.unit_price)"
+
+# Verified queries: SQL an analyst has reviewed for one specific recurring question.
+# The agent runs them unchanged, varying only the parameter values, and labels the answer as verified.
+# {{name}} marks a parameter; askdb/verified.py type-checks each value and writes it in as a literal.
+# tests/test_verified.py recomputes every one of these from the raw sample rows in plain Python.
+verified_queries:
+  repeat_customer_rate:
+    question: What share of the customers who bought in a given year bought more than once that year?
+    description: A repeat customer has two or more completed orders in the year. The base is customers with at least one completed order in that year.
+    also_asked: [repeat purchase rate, buyers who came back and ordered again]
+    parameters:
+      year: {type: integer, min: 2000, max: 2100, example: 2025, description: Calendar year.}
+    sql: >-
+      SELECT 100.0 * COUNT(*) FILTER (WHERE per_customer.n_orders >= 2) / NULLIF(COUNT(*), 0) AS repeat_rate_pct,
+      COUNT(*) FILTER (WHERE per_customer.n_orders >= 2) AS repeat_customers,
+      COUNT(*) AS buying_customers
+      FROM (SELECT orders.customer_id, COUNT(*) AS n_orders FROM orders
+      WHERE orders.status = 'completed' AND EXTRACT(YEAR FROM orders.order_date) = {{year}}
+      GROUP BY orders.customer_id) AS per_customer
+    verified_by: Ethan Z.
+    verified_at: "2026-12-24"
+
+  new_customers_by_month:
+    question: How many new customers did we gain in each month of a given year?
+    description: A new customer is counted in the month of their first order, whatever its status. Sign-up date is not used.
+    also_asked: [first-time buyers per month, new buyers each month]
+    parameters:
+      year: {type: integer, min: 2000, max: 2100, example: 2025, description: Calendar year.}
+    sql: >-
+      SELECT CAST(DATE_TRUNC('month', first_orders.first_order_date) AS DATE) AS month, COUNT(*) AS new_customers
+      FROM (SELECT orders.customer_id, MIN(orders.order_date) AS first_order_date FROM orders
+      GROUP BY orders.customer_id) AS first_orders
+      WHERE EXTRACT(YEAR FROM first_orders.first_order_date) = {{year}}
+      GROUP BY 1 ORDER BY 1
+    verified_by: Ethan Z.
+    verified_at: "2026-12-24"
+
+  revenue_concentration:
+    question: What share of revenue comes from the top N percent of customers?
+    description: Customers are ranked by their revenue from completed orders over all time. The top group is N percent of the customers who have revenue, rounded up to a whole customer.
+    also_asked: [how concentrated is revenue, revenue from our biggest customers]
+    parameters:
+      top_percent: {type: integer, min: 1, max: 100, example: 10, description: Size of the top group as a percentage of buying customers.}
+    sql: >-
+      SELECT 100.0 * SUM(ranked.revenue) FILTER (WHERE (ranked.rank_no - 1) * 100 < ranked.buyers * {{top_percent}}) / SUM(ranked.revenue) AS revenue_share_pct,
+      COUNT(*) FILTER (WHERE (ranked.rank_no - 1) * 100 < ranked.buyers * {{top_percent}}) AS top_customers,
+      COUNT(*) AS buying_customers
+      FROM (SELECT orders.customer_id,
+      SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount)) AS revenue,
+      ROW_NUMBER() OVER (ORDER BY SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount)) DESC, orders.customer_id) AS rank_no,
+      COUNT(*) OVER () AS buyers
+      FROM order_items JOIN orders ON order_items.order_id = orders.order_id
+      WHERE orders.status = 'completed'
+      GROUP BY orders.customer_id) AS ranked
+    verified_by: Ethan Z.
+    verified_at: "2026-12-24"
+
+  refunded_value_by_month:
+    question: What was the value of refunded orders in each month of a given year?
+    description: Refunded value is quantity x price at sale x (1 - discount) on orders with status refunded. It is not part of revenue, which counts completed orders only.
+    also_asked: [money lost to refunds, refund amount per month, cost of refunds]
+    parameters:
+      year: {type: integer, min: 2000, max: 2100, example: 2025, description: Calendar year.}
+    sql: >-
+      SELECT CAST(DATE_TRUNC('month', orders.order_date) AS DATE) AS month,
+      SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount)) AS refunded_value,
+      COUNT(DISTINCT orders.order_id) AS refunded_orders
+      FROM order_items JOIN orders ON order_items.order_id = orders.order_id
+      WHERE orders.status = 'refunded' AND EXTRACT(YEAR FROM orders.order_date) = {{year}}
+      GROUP BY 1 ORDER BY 1
+    verified_by: Ethan Z.
+    verified_at: "2026-12-24"
+
+  revenue_by_discount_band:
+    question: How does revenue split across discount bands in a given year?
+    description: "Each order line falls in one band by its discount: 'No discount' (0%), 'Up to 10%' (above 0% and at most 10%) or 'Over 10%'. Revenue counts completed orders only."
+    also_asked: [revenue from discounted sales, full price versus discounted revenue]
+    parameters:
+      year: {type: integer, min: 2000, max: 2100, example: 2025, description: Calendar year.}
+    sql: >-
+      SELECT CASE WHEN order_items.discount = 0 THEN 'No discount' WHEN order_items.discount <= 0.10 THEN 'Up to 10%' ELSE 'Over 10%' END AS discount_band,
+      SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount)) AS revenue,
+      100.0 * SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount)) / SUM(SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount))) OVER () AS revenue_share_pct
+      FROM order_items JOIN orders ON order_items.order_id = orders.order_id
+      WHERE orders.status = 'completed' AND EXTRACT(YEAR FROM orders.order_date) = {{year}}
+      GROUP BY 1 ORDER BY 1
+    verified_by: Ethan Z.
+    verified_at: "2026-12-24"
+
+  lapsed_customers:
+    question: How many customers in each segment have lapsed, meaning they have not ordered for more than a given number of days?
+    description: A lapsed customer has ordered before, and their most recent order of any status is more than the given number of days before the latest order date in the data.
+    also_asked: [inactive customers, customers who have gone quiet, dormant customers]
+    parameters:
+      days: {type: integer, min: 1, max: 3650, example: 90, description: Days without an order.}
+    sql: >-
+      SELECT customers.segment, COUNT(*) AS lapsed_customers
+      FROM customers JOIN (SELECT orders.customer_id, MAX(orders.order_date) AS last_order_date FROM orders
+      GROUP BY orders.customer_id) AS last_orders ON last_orders.customer_id = customers.customer_id
+      WHERE (SELECT MAX(orders.order_date) FROM orders) - last_orders.last_order_date > {{days}}
+      GROUP BY 1 ORDER BY 1
+    verified_by: Ethan Z.
+    verified_at: "2026-12-24"

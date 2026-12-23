@@ -93,7 +93,7 @@ _OFFLINE_ANSWERS = [
 
 
 class OfflineDemoLLM:
-    """No API key needed. Answers a handful of sample questions with fixed catalog requests.
+    """No API key needed. Answers a handful of sample questions with fixed requests.
 
     This is a stand-in for trying the app and for tests. It is not a model.
     """
@@ -102,6 +102,8 @@ class OfflineDemoLLM:
         if system.startswith(SUMMARY_MARKER):
             return "Offline demo mode: showing the query result without an AI-written summary."
         question = user.rsplit("Question:", 1)[-1].lower()
+        if "repeat customer" in question:
+            return json.dumps({"verified": {"name": "repeat_customer_rate", "params": {"year": 2025}}})
         for keywords, request, chart in _OFFLINE_ANSWERS:
             if all(k in question for k in keywords):
                 return json.dumps({"semantic": request, "chart": chart})

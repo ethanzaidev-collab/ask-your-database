@@ -14,6 +14,7 @@ SAMPLE_QUESTIONS = [
     "Which 5 products generated the most revenue?",
     "How many completed orders came from each country?",
     "Revenue by sales channel",
+    "What is the repeat customer rate for 2025?",
 ]
 
 st.set_page_config(page_title="Ask Your Database", page_icon="📊", layout="centered")
@@ -52,7 +53,9 @@ def render(answer: Answer, index: int, live: bool) -> None:
             with st.expander("Details"):
                 st.code(answer.error)
         return
-    if answer.source == "governed":
+    if answer.source == "verified":
+        st.caption(f"Verified answer: this query was {answer.provenance} and ran unchanged.")
+    elif answer.source == "governed":
         st.caption("Governed answer: built from the official metric definitions.")
     else:
         st.caption("Free-form SQL: outside the governed catalog, so review the query below.")

@@ -26,7 +26,7 @@ from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly  # noqa: E402
 from askdb.llm import OfflineDemoLLM, get_llm  # noqa: E402
 
 TOLERANCE = 0.0051  # half a cent: a rounded and an unrounded value still match
-TIERS = ("easy", "medium", "hard", "refuse", "followup", "relative", "clarify")
+TIERS = ("easy", "medium", "hard", "refuse", "followup", "relative", "clarify", "verified")
 
 
 def load_cases(split: str = "all") -> list[dict]:
@@ -138,9 +138,11 @@ def report(results: list[tuple[dict, object, bool]]) -> int:
     passed = sum(ok for _, _, ok in results)
     answered = [a for _, a, _ in results if a.answered]
     governed = sum(a.source == "governed" for a in answered)
+    verified = sum(a.source == "verified" for a in answered)
     print(f"  {'total':<8} {passed:>2}/{len(results):<2} = {passed / len(results):.0%}")
     if answered:
         print(f"  answered through the governed catalog: {governed}/{len(answered)}")
+        print(f"  answered with a verified query: {verified}/{len(answered)}")
     return passed
 
 

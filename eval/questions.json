@@ -628,5 +628,116 @@
     "tier": "clarify",
     "question": "Which is better, Computing or Audio?",
     "expect_clarify": true
+  },
+  {
+    "id": "v01",
+    "split": "dev",
+    "tier": "verified",
+    "question": "What is our repeat customer rate for 2025?",
+    "gold_sql": "SELECT 100.0 * COUNT(*) FILTER (WHERE n >= 2) / COUNT(*) AS pct FROM (SELECT o.customer_id, COUNT(*) AS n FROM orders o WHERE o.status = 'completed' AND YEAR(o.order_date) = 2025 GROUP BY o.customer_id) AS t"
+  },
+  {
+    "id": "v02",
+    "split": "dev",
+    "tier": "verified",
+    "question": "How many first-time buyers did we get each month in 2025? Return the month as the first day of that month, and the count.",
+    "gold_sql": "SELECT CAST(DATE_TRUNC('month', f.first_date) AS DATE) AS month, COUNT(*) AS n FROM (SELECT o.customer_id, MIN(o.order_date) AS first_date FROM orders o GROUP BY o.customer_id) AS f WHERE YEAR(f.first_date) = 2025 GROUP BY 1"
+  },
+  {
+    "id": "v03",
+    "split": "dev",
+    "tier": "verified",
+    "question": "Looking only at 2025, what share of that year's revenue came from the top 10% of customers by 2025 revenue? Return one number between 0 and 100.",
+    "gold_sql": "SELECT 100.0 * SUM(r) FILTER (WHERE (rn - 1) * 100 < n * 10) / SUM(r) AS pct FROM (SELECT o.customer_id, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS r, ROW_NUMBER() OVER (ORDER BY SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) DESC, o.customer_id) AS rn, COUNT(*) OVER () AS n FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'completed' AND YEAR(o.order_date) = 2025 GROUP BY o.customer_id) AS t"
+  },
+  {
+    "id": "v04",
+    "split": "dev",
+    "tier": "verified",
+    "question": "What was the total value of refunded orders in 2025 for each sales channel? Return channel and refunded value.",
+    "gold_sql": "SELECT o.channel, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS refunded_value FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'refunded' AND YEAR(o.order_date) = 2025 GROUP BY 1"
+  },
+  {
+    "id": "v05",
+    "split": "dev",
+    "tier": "verified",
+    "question": "How many customers in each segment have gone more than 180 days without placing an order?",
+    "gold_sql": "SELECT c.segment, COUNT(*) AS n FROM customers c JOIN (SELECT o.customer_id, MAX(o.order_date) AS last_date FROM orders o GROUP BY o.customer_id) AS l ON l.customer_id = c.customer_id WHERE (SELECT MAX(order_date) FROM orders) - l.last_date > 180 GROUP BY 1"
+  },
+  {
+    "id": "v06",
+    "split": "dev",
+    "tier": "verified",
+    "question": "What was the refund rate in 2025?",
+    "gold_sql": "SELECT 100.0 * COUNT(*) FILTER (WHERE status = 'refunded') / COUNT(*) AS pct FROM orders WHERE YEAR(order_date) = 2025"
+  },
+  {
+    "id": "v07",
+    "split": "test",
+    "tier": "verified",
+    "question": "Of the customers who bought from us in 2024, what percentage bought more than once that year?",
+    "gold_sql": "SELECT 100.0 * COUNT(*) FILTER (WHERE n >= 2) / COUNT(*) AS pct FROM (SELECT o.customer_id, COUNT(*) AS n FROM orders o WHERE o.status = 'completed' AND YEAR(o.order_date) = 2024 GROUP BY o.customer_id) AS t"
+  },
+  {
+    "id": "v08",
+    "split": "test",
+    "tier": "verified",
+    "question": "How much did refunds cost us each month last year? Return the month as the first day of that month, and the refunded value.",
+    "gold_sql": "SELECT CAST(DATE_TRUNC('month', o.order_date) AS DATE) AS month, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS refunded_value FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'refunded' AND YEAR(o.order_date) = 2024 GROUP BY 1"
+  },
+  {
+    "id": "v09",
+    "split": "test",
+    "tier": "verified",
+    "question": "How concentrated is our revenue: what share of it comes from the top 5% of customers?",
+    "gold_sql": "SELECT 100.0 * SUM(r) FILTER (WHERE (rn - 1) * 100 < n * 5) / SUM(r) AS pct FROM (SELECT o.customer_id, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS r, ROW_NUMBER() OVER (ORDER BY SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) DESC, o.customer_id) AS rn, COUNT(*) OVER () AS n FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY o.customer_id) AS t"
+  },
+  {
+    "id": "v10",
+    "split": "test",
+    "tier": "verified",
+    "question": "What is the repeat customer rate for 2025 among Enterprise customers only? Return one number between 0 and 100.",
+    "gold_sql": "SELECT 100.0 * COUNT(*) FILTER (WHERE n >= 2) / COUNT(*) AS pct FROM (SELECT o.customer_id, COUNT(*) AS n FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' AND YEAR(o.order_date) = 2025 AND c.segment = 'Enterprise' GROUP BY o.customer_id) AS t"
+  },
+  {
+    "id": "v11",
+    "split": "test",
+    "tier": "verified",
+    "question": "How many new customers did we gain in each quarter of 2024? Return the quarter number (1 to 4) and the count.",
+    "gold_sql": "SELECT EXTRACT(QUARTER FROM f.first_date) AS quarter, COUNT(*) AS n FROM (SELECT o.customer_id, MIN(o.order_date) AS first_date FROM orders o GROUP BY o.customer_id) AS f WHERE YEAR(f.first_date) = 2024 GROUP BY 1"
+  },
+  {
+    "id": "v12",
+    "split": "test",
+    "tier": "verified",
+    "question": "Split 2024 revenue by discount band. Return the band and the revenue.",
+    "gold_sql": "SELECT CASE WHEN oi.discount = 0 THEN 'No discount' WHEN oi.discount <= 0.10 THEN 'Up to 10%' ELSE 'Over 10%' END AS band, SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'completed' AND YEAR(o.order_date) = 2024 GROUP BY 1"
+  },
+  {
+    "id": "v13",
+    "split": "test",
+    "tier": "verified",
+    "question": "How many customers placed their very first order in 2025?",
+    "gold_sql": "SELECT COUNT(*) AS n FROM (SELECT o.customer_id, MIN(o.order_date) AS first_date FROM orders o GROUP BY o.customer_id) AS f WHERE YEAR(f.first_date) = 2025"
+  },
+  {
+    "id": "v14",
+    "split": "test",
+    "tier": "verified",
+    "question": "And in 2024?",
+    "history": [
+      {
+        "question": "What is the repeat customer rate for 2025?",
+        "reply": {
+          "verified": {
+            "name": "repeat_customer_rate",
+            "params": {
+              "year": 2025
+            }
+          }
+        }
+      }
+    ],
+    "gold_sql": "SELECT 100.0 * COUNT(*) FILTER (WHERE n >= 2) / COUNT(*) AS pct FROM (SELECT o.customer_id, COUNT(*) AS n FROM orders o WHERE o.status = 'completed' AND YEAR(o.order_date) = 2024 GROUP BY o.customer_id) AS t"
   }
 ]

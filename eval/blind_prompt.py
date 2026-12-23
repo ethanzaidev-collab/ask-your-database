@@ -3,7 +3,7 @@
     python eval/blind_prompt.py dev > /tmp/blind_dev.txt
 
 The stand-in sees the system prompt, the shared part of the user message and,
-per question, the conversation so far and the question. It never sees the
+per question, the conversation so far, the closest verified SQL and the question. It never sees the
 reference queries. Its replies are saved as eval/blind_run_<split>.json and
 graded with eval/replay_eval.py.
 """
@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "eval"))
 
 from run_eval import case_history, load_cases  # noqa: E402
 
-from askdb.agent import SQL_SYSTEM, build_prompt, history_text  # noqa: E402
+from askdb.agent import SQL_SYSTEM, build_prompt, history_text, verified_reference  # noqa: E402
 from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly  # noqa: E402
 from askdb.semantic import load_model  # noqa: E402
 
@@ -56,6 +56,9 @@ def main(split: str) -> None:
         block = f"--- request {case['id']} ---\n"
         if history:
             block += history_text(history) + "\n\n"
+        reference = verified_reference(model, "duckdb", case["question"], history)
+        if reference:
+            block += reference + "\n\n"
         out.append(block + f"Question: {case['question']}\n")
     out.append(OUTRO.format(count=len(cases)))
     print("\n".join(out))
