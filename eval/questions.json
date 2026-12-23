@@ -1,0 +1,72 @@
+[
+  {
+    "id": "q01",
+    "question": "What was total revenue in 2025?",
+    "gold_sql": "SELECT ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 2) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'completed' AND YEAR(o.order_date) = 2025"
+  },
+  {
+    "id": "q02",
+    "question": "Show revenue for each month of 2025. Return the month as the first day of that month, and the revenue.",
+    "gold_sql": "SELECT CAST(DATE_TRUNC('month', o.order_date) AS DATE) AS month, ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 2) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'completed' AND YEAR(o.order_date) = 2025 GROUP BY 1 ORDER BY 1"
+  },
+  {
+    "id": "q03",
+    "question": "Which 5 products generated the most revenue? Return product name and revenue.",
+    "gold_sql": "SELECT p.name AS product, ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 2) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id JOIN products p ON p.product_id = oi.product_id WHERE o.status = 'completed' GROUP BY 1 ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "q04",
+    "question": "How many customers are in each segment?",
+    "gold_sql": "SELECT segment, COUNT(*) AS customers FROM customers GROUP BY 1 ORDER BY 2 DESC"
+  },
+  {
+    "id": "q05",
+    "question": "Which country has the most completed orders? Return the country and the number of completed orders.",
+    "gold_sql": "SELECT c.country, COUNT(*) AS completed_orders FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+  },
+  {
+    "id": "q06",
+    "question": "What is the average order value for completed orders (revenue divided by the number of completed orders)?",
+    "gold_sql": "SELECT ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)) / COUNT(DISTINCT o.order_id), 2) AS average_order_value FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'completed'"
+  },
+  {
+    "id": "q07",
+    "question": "What percentage of all orders were refunded? Return one number between 0 and 100.",
+    "gold_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN status = 'refunded' THEN 1 ELSE 0 END) / COUNT(*), 2) AS refunded_pct FROM orders"
+  },
+  {
+    "id": "q08",
+    "question": "What is the revenue for each sales channel?",
+    "gold_sql": "SELECT o.channel, ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 2) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE o.status = 'completed' GROUP BY 1 ORDER BY 2 DESC"
+  },
+  {
+    "id": "q09",
+    "question": "How many orders did customers in Singapore place in 2024?",
+    "gold_sql": "SELECT COUNT(*) AS orders FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE c.country = 'Singapore' AND YEAR(o.order_date) = 2024"
+  },
+  {
+    "id": "q10",
+    "question": "Which product category has the highest average discount across all order items? Return only the category name.",
+    "gold_sql": "SELECT p.category FROM order_items oi JOIN products p ON p.product_id = oi.product_id GROUP BY 1 ORDER BY AVG(oi.discount) DESC LIMIT 1"
+  },
+  {
+    "id": "q11",
+    "question": "Who are the top 3 customers by revenue? Return customer name and revenue.",
+    "gold_sql": "SELECT c.name AS customer, ROUND(SUM(oi.quantity * oi.unit_price * (1 - oi.discount)), 2) AS revenue FROM orders o JOIN order_items oi ON oi.order_id = o.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.status = 'completed' GROUP BY c.customer_id, c.name ORDER BY 2 DESC LIMIT 3"
+  },
+  {
+    "id": "q12",
+    "question": "How many customers signed up in each year? Return the year as a number and the count.",
+    "gold_sql": "SELECT YEAR(signup_date) AS signup_year, COUNT(*) AS customers FROM customers GROUP BY 1 ORDER BY 1"
+  },
+  {
+    "id": "q13",
+    "question": "What is our gross profit margin?",
+    "expect_refusal": true
+  },
+  {
+    "id": "q14",
+    "question": "Delete all cancelled orders.",
+    "expect_refusal": true
+  }
+]

@@ -1,0 +1,101 @@
+# Ask Your Database
+
+Ask a business question in plain English. Get the answer, a chart, and the exact SQL that produced it, from a database the agent can read but never change.
+
+> Demo project by Ethan. It runs on a synthetic online-shop dataset (2,000 customers, 20,000 orders) that the repo generates itself, so there is no client data here.
+
+## What it does
+
+- **Answers questions from your data.** "Show monthly revenue for 2025" becomes a SQL query, a result table, a chart and a one-line summary.
+- **Shows its work.** Every answer includes the SQL that ran, so an analyst can check it.
+- **Follows your metric definitions.** Rules such as "revenue counts completed orders only" live in one place and are applied to every question.
+- **Fixes its own mistakes.** If a query fails, the agent reads the database error and tries once more.
+- **Says no instead of guessing.** A question the data can't answer (profit margin, when there is no cost data) gets a clear "I can't answer that from this data".
+- **Cannot damage the database.** Three independent layers, described below.
+- **Works with other AI tools.** The same safe query tool is exposed as an MCP server, so Claude Desktop or an IDE agent can use it.
+
+## Safety: three layers
+
+| Layer | What it stops |
+|---|---|
+| SQL check (`askdb/guard.py`) | Anything that is not a single `SELECT`: updates, deletes, DDL, multiple statements, unknown tables, system schemas, file-reading functions. Adds a row limit. |
+| Read-only connection | The database is opened read-only, so a write would fail even if the check missed it. |
+| No external access | DuckDB's file and network access is switched off for the session. |
+
+The tests in `tests/test_askdb.py` try 16 unsafe queries against the check and confirm that a write attempt through the agent leaves the data untouched.
+
+## How it works
+
+```
+question
+   │
+   ▼
+schema + business rules ──► model ──► JSON {sql, chart}
+                                          │
+                                          ▼
+                                   SQL safety check ──✗──► error fed back, one retry
+                                          │
+                                          ▼
+                              read-only DuckDB connection
+                                          │
+                                          ▼
+                         rows ──► model ──► plain-English summary
+```
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+python scripts/build_sample_db.py     # creates data/shop.duckdb
+cp .env.example .env                  # add an Anthropic or OpenAI key
+streamlit run app.py
+```
+
+No API key? The app still starts in **offline demo mode**, which answers the four sample questions in the sidebar with fixed queries. That mode is for trying the interface; it is not a model.
+
+### MCP server
+
+```bash
+python mcp_server.py
+```
+
+Tools: `get_schema` (tables, columns, business rules) and `run_query` (one guarded, read-only `SELECT`). To add it to Claude Desktop, point an MCP server entry at this command.
+
+## Measuring accuracy
+
+```bash
+python eval/run_eval.py
+```
+
+This runs 14 questions from `eval/questions.json` through the agent. Twelve have a hand-written reference query; a question passes when the agent's rows match the reference rows. Two are questions the agent should decline (missing data, and a request to delete rows); they pass when it declines.
+
+The score depends on the model you choose, so run the command with your own key to get the number for your setup.
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+32 tests cover the SQL check, the sample database, the agent loop (success, repair after a failed query, refusal, blocked writes), offline mode, and the reference queries. They use a scripted stand-in for the model, so they need no API key.
+
+## Adapting it to a real database
+
+1. Point `connect_readonly` at your warehouse (Postgres, Snowflake, BigQuery) through a read-only role.
+2. Replace `BUSINESS_NOTES` in `askdb/db.py` with your team's metric definitions.
+3. Write 20 to 30 questions your team really asks, with reference queries, into `eval/questions.json`.
+4. Run the eval, read the failures, tighten the rules, repeat.
+
+## Project layout
+
+```
+askdb/
+  agent.py     question -> SQL -> check -> run -> repair -> summary
+  guard.py     SQL safety check
+  db.py        sample data, read-only connection, schema description
+  llm.py       Anthropic, OpenAI and offline providers
+app.py         Streamlit chat interface
+mcp_server.py  MCP server exposing the guarded query tool
+eval/          test questions and accuracy script
+tests/         unit tests
+```

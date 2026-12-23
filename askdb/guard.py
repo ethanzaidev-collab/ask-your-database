@@ -1,0 +1,73 @@
+"""SQL safety check: one read-only SELECT over known tables, with a row cap."""
+
+from __future__ import annotations
+
+import re
+
+import sqlglot
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
+
+
+class UnsafeSQL(ValueError):
+    """The query is not a single read-only SELECT over allowed tables."""
+
+
+def _types(*names: str) -> tuple[type, ...]:
+    # Class names differ slightly between sqlglot versions; keep what exists.
+    return tuple(t for t in (getattr(exp, n, None) for n in names) if t is not None)
+
+
+_FORBIDDEN = _types(
+    "Insert", "Update", "Delete", "Merge", "Create", "Drop", "Alter", "AlterTable",
+    "TruncateTable", "Command", "Copy", "Attach", "Detach", "Pragma", "Set",
+    "Use", "Transaction", "Commit", "Rollback", "Grant", "Into",
+)
+_QUERY = _types("Query") or _types("Select", "Union", "Intersect", "Except")
+_BLOCKED_FUNCTIONS = {"glob", "getenv", "current_setting", "system"}
+_BLOCKED_TEXT = re.compile(r"\b(read_\w+|\w+_scan|glob|getenv)\s*\(", re.IGNORECASE)
+
+
+def check_sql(sql: str, allowed_tables: set[str], max_rows: int = 200) -> str:
+    """Return a safe, row-limited version of ``sql`` or raise UnsafeSQL."""
+    text = (sql or "").strip().rstrip(";").strip()
+    if not text:
+        raise UnsafeSQL("empty query")
+    if _BLOCKED_TEXT.search(text):
+        raise UnsafeSQL("file and system functions are not allowed")
+
+    try:
+        statements = [s for s in sqlglot.parse(text, read="duckdb") if s is not None]
+    except SqlglotError as err:
+        raise UnsafeSQL(f"could not parse SQL: {err}") from err
+    if len(statements) != 1:
+        raise UnsafeSQL("exactly one statement is allowed")
+
+    tree = statements[0]
+    if not isinstance(tree, _QUERY):
+        raise UnsafeSQL("only SELECT queries are allowed")
+    if _FORBIDDEN and next(tree.find_all(*_FORBIDDEN), None) is not None:
+        raise UnsafeSQL("only read-only SELECT queries are allowed")
+
+    allowed = {t.lower() for t in allowed_tables}
+    cte_names = {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
+    for table in tree.find_all(exp.Table):
+        if isinstance(table.this, exp.Func) or not table.name:
+            raise UnsafeSQL("table functions are not allowed")
+        if table.args.get("db") or table.args.get("catalog"):
+            raise UnsafeSQL(f"schema-qualified table is not allowed: {table.sql()}")
+        name = table.name.lower()
+        if name not in allowed and name not in cte_names:
+            raise UnsafeSQL(f"unknown table: {table.name}")
+
+    for func in tree.find_all(exp.Func):
+        if isinstance(func, exp.Anonymous) and isinstance(func.this, str):
+            name = func.this.lower()
+        else:
+            name = func.sql_name().lower()
+        if name.startswith("read_") or name.endswith("_scan") or name in _BLOCKED_FUNCTIONS:
+            raise UnsafeSQL(f"function is not allowed: {name}")
+
+    if tree.args.get("limit") is None:
+        tree = tree.limit(max_rows)
+    return tree.sql(dialect="duckdb")
