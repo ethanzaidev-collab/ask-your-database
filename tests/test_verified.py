@@ -403,3 +403,18 @@ def test_mcp_verified_tools():
     assert result["verified"].startswith("reviewed by") and len(result["rows"]) == 1
     assert "rejected" in mcp_server.run_verified_query("repeat_customer_rate", {"year": "DROP"})["error"]
     assert "rejected" in mcp_server.run_verified_query("nope")["error"]
+
+
+def test_ui_labels_a_verified_answer(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DATABASE_URL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "offline")
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    button = next(b for b in app.sidebar.button if b.label == "What is the repeat customer rate for 2025?")
+    button.click().run()
+    assert not app.exception
+    captions = [c.value for c in app.caption]
+    assert "Verified answer: this query was reviewed by Ethan Z. on 2026-12-24 and ran unchanged." in captions
+    assert list(app.dataframe[0].value.columns) == ["repeat_rate_pct", "repeat_customers", "buying_customers"]

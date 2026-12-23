@@ -158,21 +158,26 @@ def test_every_verified_query_agrees_with_duckdb(pg, duck):
     assert checked == 3 * len(MODEL.verified) == 18
 
 
-def test_governed_blind_replies_pass_on_postgres(pg, duck):
-    """The model's saved governed requests give reference-correct answers on PostgreSQL too."""
+def test_governed_and_verified_blind_replies_pass_on_postgres(pg, duck):
+    """The model's saved governed and verified requests give reference-correct answers on PostgreSQL too."""
     from run_eval import load_cases, matches_reference
 
     cases = {c["id"]: c for c in load_cases("all")}
     checked = 0
     for name in ("blind_run_dev.json", "blind_run_test.json"):
         for item in json.loads((ROOT / "eval" / name).read_text()):
-            request = item["reply"].get("semantic")
-            if not request:
+            reply = item["reply"]
+            if reply.get("verified"):
+                sql = check_sql(MODEL.verified.render(reply["verified"])[1], TABLES, dialect="postgres", read=MODEL.dialect)
+                rows = pg.run(sql)[1]
+            elif reply.get("semantic"):
+                rows = governed(pg, reply["semantic"])
+            else:
                 continue
             expected = duck.con.execute(cases[item["id"]]["gold_sql"]).fetchall()
-            assert matches_reference(governed(pg, request), expected), item["id"]
+            assert matches_reference(rows, expected), item["id"]
             checked += 1
-    assert checked >= 40
+    assert checked == 50  # 42 governed requests and 8 verified ones
 
 
 def test_agent_end_to_end_on_postgres(pg):

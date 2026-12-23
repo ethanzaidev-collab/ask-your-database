@@ -8,6 +8,7 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 
 ## What it does
 
+- **Reuses verified queries.** Recurring questions with tricky logic (repeat customer rate, lapsed customers, revenue concentration) have SQL that an analyst reviewed once. The agent runs it unchanged, varies only type-checked parameters, and says who reviewed it.
 - **Answers from governed metrics first.** The model picks metrics and dimensions from a catalog, and code compiles the SQL. The model does not get to re-invent how revenue is calculated.
 - **Falls back to SQL when it has to.** Questions the catalog can't express (medians, month-over-month change, retention) are answered with model-written SQL, and the answer is labelled so a reviewer knows to check it.
 - **Shows its work.** Every answer includes the SQL that ran and which path produced it.
@@ -27,16 +28,17 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 question
    │
    ▼
-catalog + schema + reference date + conversation so far ──► model ──► one JSON reply
+verified queries + catalog + schema + reference date + conversation so far ──► model ──► one JSON reply
                                  │
-        ┌────────────────────────┼─────────────────────────┐
-        ▼                        ▼                         ▼
- {"semantic": ...}          {"sql": ...}          {"sql": null, reason}  declined
- compiled in code           written by model      {"clarify": ...}       asks the user
- from semantic/shop.yml     labelled for review   (no query is run)
-        │                        │
-        └───────────┬────────────┘
-                    ▼
+        ┌────────────────────┬───┴────────────────┬─────────────────────────┐
+        ▼                    ▼                    ▼                         ▼
+ {"verified": ...}    {"semantic": ...}      {"sql": ...}          {"sql": null, reason}  declined
+ reviewed SQL, run    compiled in code       written by model      {"clarify": ...}       asks the user
+ unchanged; checked   from semantic/shop.yml labelled for review   (no query is run)
+ parameters only             │                    │
+        │                    │                    │
+        └────────────────────┼────────────────────┘
+                             ▼
         SQL safety check ──✗──► error fed back, one retry
                     ▼
         read-only DuckDB, time and memory limits
@@ -72,6 +74,31 @@ For "Which 3 countries had the highest revenue in 2025?" the model replies with 
 
 Why this matters: when the model writes SQL freehand, its typical failure is a confident wrong number. When it picks from a catalog, its typical failure is a refusal. For a business user, the second is far safer.
 
+## Verified queries
+
+Some questions come up every month and are easy to get subtly wrong: is a "new customer" counted by sign-up or by first order? Is the top 10% rounded up or down? For those, `semantic/shop.yml` also holds verified queries. Each one is a question, the SQL an analyst signed off for it, and typed parameters:
+
+```yaml
+verified_queries:
+  lapsed_customers:
+    question: How many customers in each segment have lapsed, meaning they have not ordered for more than a given number of days?
+    description: A lapsed customer has ordered before, and their most recent order of any status is more than the given number of days before the latest order date in the data.
+    parameters:
+      days: {type: integer, min: 1, max: 3650, example: 90}
+    sql: SELECT customers.segment, COUNT(*) AS lapsed_customers FROM ... WHERE ... > {{days}} GROUP BY 1
+    verified_by: Ethan Z.
+    verified_at: "2026-12-24"
+```
+
+How they are used:
+
+- **Exact match: run unchanged.** For "How many customers have gone more than 180 days without ordering?" the model replies `{"verified": {"name": "lapsed_customers", "params": {"days": 180}}}`. The model cannot edit the SQL. `askdb/verified.py` checks each value against its type and range and writes it in as a literal, and the result still goes through the SQL check. The answer carries the label "Verified answer: this query was reviewed by Ethan Z. on 2026-12-24 and ran unchanged."
+- **Close but different: adapt, and say so.** For "repeat customer rate among Enterprise customers only" no verified query fits as it stands. The model is shown the SQL of the closest verified queries as a reference and writes new SQL that keeps their definitions. That answer is labelled as free-form SQL for review, because nobody reviewed the changed query.
+- **Finding the closest ones** is plain word overlap between the question and each query's name, question and alternative phrasings. No embedding model is involved. Every query's name and description is always listed; only the SQL of the closest two is added.
+- **A query nobody signed is rejected at load time**, as is one whose placeholders and parameters do not match, or that is not a single `SELECT`.
+
+In this demo "verified" has a concrete meaning: `tests/test_verified.py` recomputes all six queries from the raw sample rows in plain Python, with no SQL, and requires the same numbers. On a client project the sign-off belongs to the client's analyst.
+
 ## Safety: five layers
 
 | Layer | What it stops |
@@ -84,7 +111,7 @@ Why this matters: when the model writes SQL freehand, its typical failure is a c
 
 ## Results
 
-Blind runs on 23 December 2026, using Claude, one attempt per question with no retry:
+Blind runs on 24 December 2026, using Claude, one attempt per question with no retry:
 
 | Tier | What it tests | Dev | Test (held out) |
 |---|---|---|---|
@@ -95,22 +122,28 @@ Blind runs on 23 December 2026, using Claude, one attempt per question with no r
 | Follow-up | "And for 2024?", "only the refunded ones", "those three countries" | 3/3 | 4/4 |
 | Relative | "Last month", "so far this year", a month named without a year | 2/2 | 3/3 |
 | Should ask | Ambiguous questions such as "Top 5." or "How did we do in Q3?" | 2/2 | 3/3 |
-| **Total** | | **27/27** | **40/40** |
+| Verified | Paraphrases of verified queries, near misses that must not reuse them unchanged, a follow-up | 6/6 | 8/8 |
+| **Total** | | **33/33** | **48/48** |
 
 Which path produced the answers, across both runs: 28 of the 30 easy and medium answers and all 12 follow-up and relative answers came from governed metrics, while 11 of the 12 hard analytical answers fell back to SQL and were labelled for review.
+
+The verified tier has 14 questions of three kinds, and each kind took the intended path. The 8 that ask what a verified query answers (in other words, with other parameters, with "last year", or as a follow-up) ran that query unchanged. The 5 near misses (an extra filter, another grouping, a total instead of a monthly series) were answered with adapted SQL and labelled for review. The 1 question that only sounds related ("refund rate") went to the governed metric.
 
 How the runs worked:
 
 - A fresh Claude instance received exactly the system prompt, catalog, schema and conversation history the app sends, and nothing else. It had no access to the reference queries. `python eval/blind_prompt.py test` prints the prompt it was given.
-- The prompt, the catalog and all 67 questions were committed before the test run. The dev run needed no tuning, so the test run used the same prompt.
+- Adding verified queries changed the prompt, so both splits were run again in full. The prompt, the catalog, the verified queries and all 81 questions were committed (`36488f8`) before the test run. The dev run needed no tuning, so the test run used the same prompt.
 - The raw replies are in `eval/blind_run_dev.json` and `eval/blind_run_test.json`. `python eval/replay_eval.py <file>` replays them through the real pipeline, and CI does this on every push.
 
 Read these numbers with care:
 
 - A perfect score means this question set no longer separates good from better on a four-table schema. It does not mean the agent is always right. Real warehouses have hundreds of tables, cryptic column names and dirty data, and published results on realistic benchmarks are well below 100%.
 - The questions and reference queries were written by the same author as the system.
+- 40 of the 48 test questions were also the held-out set for the previous version of the prompt, which scored 40/40 on them. A held-out set that is reused across versions is less blind each time. The 8 verified-tier test questions are new and were run once.
+- The verified tier measures whether the agent picks, parameterises or adapts a verified query correctly. For the 8 exact cases the SQL is supplied, so they say nothing about SQL writing.
 - Each split was answered in one model session, not as separate API calls, and inside a Claude session instead of through the API.
 - Whether a question "should" get a clarifying question is a judgement call. The five should-ask cases were chosen to be plainly ambiguous.
+- Finding the closest verified queries by word overlap was tuned on six queries. A library of hundreds would need a stronger search.
 - Grading ignores row and column order, compares numbers within half a cent, and accepts extra columns beside the reference ones.
 
 ## Run it
@@ -122,7 +155,7 @@ cp .env.example .env                  # add an Anthropic or OpenAI key
 streamlit run app.py
 ```
 
-No API key? The app still starts in **offline demo mode**, which answers the four sample questions in the sidebar with fixed catalog requests. That mode is for trying the interface; it is not a model.
+No API key? The app still starts in **offline demo mode**, which answers the five sample questions in the sidebar with fixed requests. That mode is for trying the interface; it is not a model.
 
 ### MCP server
 
@@ -132,6 +165,8 @@ python mcp_server.py
 
 | Tool | Purpose |
 |---|---|
+| `list_verified_queries` | Verified queries with their parameters and definitions. |
+| `run_verified_query` | Run a verified query unchanged, with checked parameter values. |
 | `get_catalog` | Governed metrics, dimensions and business rules. |
 | `query_metrics` | Query governed metrics; the SQL is compiled from the official definitions. |
 | `get_schema` | Tables, columns and sample values, for the fallback. |
@@ -150,7 +185,8 @@ streamlit run app.py        # or: python mcp_server.py
 What changes and what doesn't:
 
 - **The semantic model stays the same.** `semantic/shop.yml` is written once, and each compiled query is translated to the connected database with sqlglot. A test runs every metric alone and with every dimension it supports (107 combinations) on PostgreSQL and on DuckDB and requires identical results. That test caught a real bug: `QUARTER()` does not exist in PostgreSQL, so the model now uses the standard `EXTRACT(QUARTER FROM ...)`.
-- **The model's saved answers carry over.** All 41 governed requests from the blind runs are replayed on PostgreSQL and checked against the reference results.
+- **Verified queries are translated the same way.** Each of the six runs on both databases with three sets of parameter values (for the yearly ones that includes a year with no orders) and must return the same rows.
+- **The model's saved answers carry over.** All 42 governed requests and all 8 verified requests from the blind runs are replayed on PostgreSQL and checked against the reference results.
 - **The SQL fallback is prompted in the PostgreSQL dialect.** Its safety and plumbing are tested on PostgreSQL. Its accuracy has only been measured on DuckDB, since the blind runs used the DuckDB prompt.
 - **The database enforces the limits too.** Tests bypass the SQL check on purpose and confirm that PostgreSQL itself refuses writes, DDL and tables the role was not granted, cancels a slow query, and discards any setting a query tries to change.
 
@@ -163,7 +199,7 @@ python eval/run_eval.py --split test          # live run, needs an API key
 python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no key needed
 ```
 
-`eval/questions.json` holds 67 cases in seven tiers, split into 27 for development and 40 held out for testing. Each answerable case has a hand-written reference query, and follow-up cases carry their earlier turns.
+`eval/questions.json` holds 81 cases in eight tiers, split into 33 for development and 48 held out for testing. Each answerable case has a hand-written reference query, and follow-up cases carry their earlier turns.
 
 ## Tests
 
@@ -171,7 +207,9 @@ python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no
 python -m pytest -q
 ```
 
-164 tests: 150 run anywhere, and 14 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+243 tests: 228 run anywhere, and 15 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+
+`tests/test_verified.py` covers the verified queries: the plain-Python recount of each one, 14 kinds of bad parameter value (including SQL smuggled into a number or a date), 12 ways of defining a query badly, the lookup of the closest queries, and the agent and MCP paths.
 
 `tests/test_hardening.py` holds the adversarial cases: 37 bypass attempts against the SQL check (quoted and schema-qualified function names, hidden subqueries, shadowed table names, stacked statements), a runaway recursive query that must be stopped by the time limit, more than 400 malformed model replies that must never crash the agent, concurrent sessions, and a checksum on the sample data so the saved runs cannot drift silently. CI also runs `ruff check`.
 
@@ -179,25 +217,27 @@ python -m pytest -q
 
 1. Set `DATABASE_URL` to a PostgreSQL role that only has `SELECT` on the tables to expose. Other warehouses need a small backend class like `PostgresDatabase` in `askdb/database.py`.
 2. Write your metrics, dimensions and joins into a semantic model like `semantic/shop.yml` and point `SEMANTIC_MODEL` at it. This is where most of the accuracy comes from.
-3. Write 30 to 50 questions your team really asks, with reference queries, into `eval/questions.json`. Keep some held out, and include follow-ups and vague questions.
-4. Run the eval, read the failures, extend the catalog, repeat.
+3. Add verified queries for the recurring questions whose logic people argue about, and have the analyst who owns each definition sign it.
+4. Write 30 to 50 questions your team really asks, with reference queries, into `eval/questions.json`. Keep some held out, and include follow-ups and vague questions.
+5. Run the eval, read the failures, extend the catalog, repeat.
 
 ## Project layout
 
 ```
-semantic/shop.yml   metrics, dimensions, joins and business rules
+semantic/shop.yml   metrics, dimensions, joins, business rules and verified queries
 askdb/
   semantic.py       validates governed requests and compiles them to SQL
-  agent.py          question + history -> governed request, SQL or a clarifying question -> check -> run -> repair -> summary
+  verified.py       verified queries: loading, checked parameters, lookup of the closest ones
+  agent.py          question + history -> verified query, governed request, SQL or a clarifying question -> check -> run -> repair -> summary
   guard.py          SQL safety check
   database.py       DuckDB and PostgreSQL backends behind one interface
   db.py             sample data, DuckDB connection and schema description
   llm.py            Anthropic, OpenAI and offline providers
 app.py              Streamlit chat interface
-mcp_server.py       MCP server with governed and guarded tools
+mcp_server.py       MCP server with verified, governed and guarded tools
 scripts/            build the DuckDB sample, load the sample into PostgreSQL
 eval/               question set, blind-run prompt and replies, live and replay graders
-tests/              unit, PostgreSQL integration and adversarial tests
+tests/              unit, verified-query, PostgreSQL integration and adversarial tests
 ```
 
 ## License

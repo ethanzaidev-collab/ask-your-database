@@ -37,4 +37,4 @@ jobs:
       - name: Replay the saved blind dev run
         run: python eval/replay_eval.py eval/blind_run_dev.json --min 33
       - name: Replay the saved blind test run
-        run: python eval/replay_eval.py eval/blind_run_test.json --min 40
+        run: python eval/replay_eval.py eval/blind_run_test.json --min 48
