@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "eval"))
 
-from run_eval import grade, load_cases, report  # noqa: E402
+from run_eval import case_history, grade, load_cases, report  # noqa: E402
 
 from askdb.agent import ask  # noqa: E402
 from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly  # noqa: E402
@@ -46,7 +46,9 @@ def main() -> int:
     con = connect_readonly(DEFAULT_DB)
     results = []
     for case in cases:
-        answer = ask(case["question"], con.cursor(), ReplayLLM(), max_attempts=1)
+        answer = ask(
+            case["question"], con.cursor(), ReplayLLM(), max_attempts=1, history=case_history(case, con)
+        )
         results.append((case, answer, grade(case, answer, con)))
     passed = report(results)
     return 0 if passed >= args.min else 1

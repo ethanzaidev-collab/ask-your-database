@@ -21,12 +21,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from askdb.agent import ask  # noqa: E402
+from askdb.agent import Turn, ask, turn_from  # noqa: E402
 from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly  # noqa: E402
 from askdb.llm import OfflineDemoLLM, get_llm  # noqa: E402
 
 TOLERANCE = 0.0051  # half a cent: a rounded and an unrounded value still match
-TIERS = ("easy", "medium", "hard", "refuse")
+TIERS = ("easy", "medium", "hard", "refuse", "followup", "relative", "clarify")
 
 
 def load_cases(split: str = "all") -> list[dict]:
@@ -95,9 +95,25 @@ def matches_reference(rows, gold) -> bool:
     )
 
 
+def case_history(case: dict, con) -> list[Turn]:
+    """Rebuild the earlier turns of a follow-up case by replaying its scripted replies."""
+    turns: list[Turn] = []
+    for step in case.get("history", []):
+
+        class Scripted:
+            def complete(self, system: str, user: str, reply=step["reply"]) -> str:
+                return "" if system.startswith("[summary]") else json.dumps(reply)
+
+        answer = ask(step["question"], con.cursor(), Scripted(), max_attempts=1, history=turns)
+        turns.append(turn_from(answer))
+    return turns
+
+
 def grade(case: dict, answer, con) -> bool:
+    if case.get("expect_clarify"):
+        return bool(answer.clarification)
     if case.get("expect_refusal"):
-        return not answer.answered and answer.error is None
+        return not answer.answered and answer.error is None and not answer.clarification
     gold = con.execute(case["gold_sql"]).fetchall()
     return answer.answered and matches_reference(answer.rows, gold)
 
@@ -105,8 +121,11 @@ def grade(case: dict, answer, con) -> bool:
 def report(results: list[tuple[dict, object, bool]]) -> int:
     """Print per-question lines and a per-tier table. Returns the number passed."""
     for case, answer, ok in results:
-        path = answer.source or ("declined" if not answer.answered and answer.error is None else "failed")
-        print(f"{'PASS' if ok else 'FAIL'}  {case['id']}  [{case['tier']:<6}] [{path:<8}] {case['question']}")
+        if answer.clarification:
+            path = "asked"
+        else:
+            path = answer.source or ("declined" if not answer.answered and answer.error is None else "failed")
+        print(f"{'PASS' if ok else 'FAIL'}  {case['id']}  [{case['tier']:<8}] [{path:<8}] {case['question']}")
         if not ok:
             print(f"      sql: {answer.sql}")
             if answer.error:
@@ -115,11 +134,11 @@ def report(results: list[tuple[dict, object, bool]]) -> int:
     for tier in TIERS:
         rows = [ok for case, _, ok in results if case["tier"] == tier]
         if rows:
-            print(f"  {tier:<7} {sum(rows):>2}/{len(rows):<2} = {sum(rows) / len(rows):.0%}")
+            print(f"  {tier:<8} {sum(rows):>2}/{len(rows):<2} = {sum(rows) / len(rows):.0%}")
     passed = sum(ok for _, _, ok in results)
     answered = [a for _, a, _ in results if a.answered]
     governed = sum(a.source == "governed" for a in answered)
-    print(f"  {'total':<7} {passed:>2}/{len(results):<2} = {passed / len(results):.0%}")
+    print(f"  {'total':<8} {passed:>2}/{len(results):<2} = {passed / len(results):.0%}")
     if answered:
         print(f"  answered through the governed catalog: {governed}/{len(answered)}")
     return passed
@@ -138,7 +157,7 @@ def main() -> int:
         return 1
     results = []
     for case in load_cases(args.split):
-        answer = ask(case["question"], con.cursor(), llm)
+        answer = ask(case["question"], con.cursor(), llm, history=case_history(case, con))
         results.append((case, answer, grade(case, answer, con)))
     report(results)
     print(f"  model: {getattr(llm, 'model', 'unknown')}")

@@ -68,6 +68,7 @@ class SemanticModel:
     def __init__(self, data: dict[str, Any]) -> None:
         self.name = str(data.get("model", "model"))
         self.rules = [str(r) for r in data.get("rules", [])]
+        self.reference_sql = data.get("reference_date")
         self.dimensions = {
             name: Dimension(name, str(d.get("description", "")), d["table"], d["sql"])
             for name, d in data.get("dimensions", {}).items()
@@ -102,6 +103,13 @@ class SemanticModel:
                     paths[parent] = paths[table] + [(parent, on)]
                     queue.append(parent)
         return paths
+
+    def reference_date(self, con: Any) -> str | None:
+        """The date that "today" means for relative periods, read from the database."""
+        if not self.reference_sql:
+            return None
+        value = con.execute(self.reference_sql).fetchone()[0]
+        return None if value is None else str(value)
 
     def dimensions_for(self, metric: str) -> list[str]:
         reachable = self._paths(self.metrics[metric].base)

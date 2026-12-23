@@ -3,10 +3,15 @@
 version: 1
 model: shop
 
+# "Now" for relative periods such as "last month". The sample data ends in 2025,
+# so the latest order date stands in for today. On live data use CURRENT_DATE.
+reference_date: "SELECT MAX(order_date) FROM orders"
+
 rules:
   - '"Orders" without a qualifier means all orders, whatever their status.'
   - order_items.unit_price is the price at the time of sale; products.unit_price is the current list price.
   - Money metrics count completed orders only, unless the question explicitly asks for another status.
+  - A month or quarter named without a year means the most recent one on or before the reference date.
 
 # Many-to-one joins, written from the detail table to the table it looks up.
 joins:

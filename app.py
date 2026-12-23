@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from askdb.agent import Answer, ask
+from askdb.agent import MAX_HISTORY_TURNS, Answer, ask, turn_from
 from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly
 from askdb.llm import OfflineDemoLLM, get_llm
 
@@ -26,7 +26,15 @@ def load_resources():
     return connect_readonly(DEFAULT_DB), get_llm()
 
 
-def render(answer: Answer) -> None:
+def render(answer: Answer, index: int, live: bool) -> None:
+    if answer.clarification:
+        st.markdown(answer.clarification)
+        if live:  # Only the latest question can still be answered with a click.
+            for number, option in enumerate(answer.options):
+                if st.button(option, key=f"option-{index}-{number}"):
+                    st.session_state.pending = option
+                    st.rerun()
+        return
     st.markdown(answer.summary)
     if not answer.answered:
         if answer.error:
@@ -55,6 +63,8 @@ def render(answer: Answer) -> None:
 
 
 connection, llm = load_resources()
+st.session_state.setdefault("history", [])
+history: list[tuple[str, Answer]] = st.session_state.history
 
 st.title("Ask Your Database")
 st.caption("Plain-English questions, answered from a read-only database. Every answer shows its SQL.")
@@ -64,17 +74,17 @@ with st.sidebar:
     for sample in SAMPLE_QUESTIONS:
         if st.button(sample, width="stretch"):
             st.session_state.pending = sample
+    if st.button("New conversation", width="stretch"):
+        history.clear()
+    st.caption("Follow-ups work: ask a question, then try \"and for 2024?\" or \"only the Web channel\".")
     if isinstance(llm, OfflineDemoLLM):
         st.info("Offline demo mode: only the sample questions work. Set an API key to ask anything.")
 
-if "history" not in st.session_state:
-    st.session_state.history = []
-
-for past_question, past_answer in st.session_state.history:
+for position, (past_question, past_answer) in enumerate(history):
     with st.chat_message("user"):
         st.markdown(past_question)
     with st.chat_message("assistant"):
-        render(past_answer)
+        render(past_answer, position, live=position == len(history) - 1)
 
 question = st.chat_input("Ask about customers, orders, products or revenue") or st.session_state.pop(
     "pending", None
@@ -85,7 +95,8 @@ if question:
         st.markdown(question)
     with st.chat_message("assistant"):
         with st.spinner("Working on it..."):
+            earlier = [turn_from(answer) for _, answer in history][-MAX_HISTORY_TURNS:]
             # One cursor per request keeps the shared connection thread-safe.
-            result = ask(question, connection.cursor(), llm)
-        render(result)
-    st.session_state.history.append((question, result))
+            result = ask(question, connection.cursor(), llm, history=earlier)
+    history.append((question, result))
+    st.rerun()
