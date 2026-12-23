@@ -7,6 +7,7 @@ definition of "revenue" is the same for every question and every user.
 
 from __future__ import annotations
 
+import os
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -69,6 +70,7 @@ class SemanticModel:
         self.name = str(data.get("model", "model"))
         self.rules = [str(r) for r in data.get("rules", [])]
         self.reference_sql = data.get("reference_date")
+        self.dialect = str(data.get("dialect", "duckdb"))  # the dialect the model's SQL is written in
         self.dimensions = {
             name: Dimension(name, str(d.get("description", "")), d["table"], d["sql"])
             for name, d in data.get("dimensions", {}).items()
@@ -108,7 +110,8 @@ class SemanticModel:
         """The date that "today" means for relative periods, read from the database."""
         if not self.reference_sql:
             return None
-        value = con.execute(self.reference_sql).fetchone()[0]
+        scalar = getattr(con, "scalar", None)  # a Database, or a raw DuckDB connection
+        value = scalar(self.reference_sql) if scalar else con.execute(self.reference_sql).fetchone()[0]
         return None if value is None else str(value)
 
     def dimensions_for(self, metric: str) -> list[str]:
@@ -236,5 +239,6 @@ class SemanticModel:
         return " ".join(parts)
 
 
-def load_model(path: Path | str = DEFAULT_MODEL) -> SemanticModel:
-    return SemanticModel.from_file(path)
+def load_model(path: Path | str | None = None) -> SemanticModel:
+    """Load the model at ``path``, or the one named by SEMANTIC_MODEL, or the sample."""
+    return SemanticModel.from_file(path or os.environ.get("SEMANTIC_MODEL") or DEFAULT_MODEL)

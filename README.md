@@ -18,6 +18,7 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 - **Says no instead of guessing.** A question the data can't answer (profit margin, when there is no cost data) gets a clear "I can't answer that from this data".
 - **Cannot damage the database.** Five independent layers, described below.
 - **Gives clean numbers.** Money and ratios are rounded for reading in code, while the exact database values are kept for checks.
+- **Runs on DuckDB and PostgreSQL.** The semantic model is written once and translated to the connected database. Every metric returns the same numbers on both, and tests prove it.
 - **Works with other AI tools.** The same governed and guarded tools are exposed as an MCP server for Claude Desktop or an IDE agent.
 
 ## How it works
@@ -76,9 +77,9 @@ Why this matters: when the model writes SQL freehand, its typical failure is a c
 | Layer | What it stops |
 |---|---|
 | SQL check (`askdb/guard.py`) | Anything that is not a single `SELECT`: updates, deletes, DDL, multiple statements, unknown tables, system schemas, file-reading functions. Adds a row limit. Applies to compiled and model-written SQL alike. |
-| Read-only connection | The database is opened read-only, so a write would fail even if the check missed it. |
-| No external access | DuckDB's file and network access is switched off for the session. |
-| Resource limits | A query that runs past its time limit is stopped. Memory and threads are capped, and the session settings are locked so a query cannot lift them. |
+| Read-only connection | DuckDB is opened read-only. On PostgreSQL the agent connects as a role that only has `SELECT` on the exposed tables, and every query runs in a `READ ONLY` transaction that is always rolled back, so nothing a query sets or changes can persist. |
+| No external access | DuckDB's file and network access is switched off. On PostgreSQL the check blocks `pg_*`, large-object, `dblink` and query-to-XML functions, `SELECT INTO`, row locks, data-modifying CTEs and the system catalogs. |
+| Resource limits | A query that runs past its time limit is stopped (an interrupt on DuckDB, `statement_timeout` on PostgreSQL). On DuckDB memory and threads are capped and the settings are locked. |
 | Untrusted data stays data | Sample values shown to the model come from the database, so they are flattened to short single-line labels. Text planted in a row cannot pose as instructions. Filter values in governed requests are always quoted and escaped. |
 
 ## Results
@@ -136,6 +137,25 @@ python mcp_server.py
 | `get_schema` | Tables, columns and sample values, for the fallback. |
 | `run_query` | One guarded, read-only `SELECT` for questions outside the catalog. |
 
+## PostgreSQL
+
+```bash
+# Optional: load the sample data and create a SELECT-only role for the agent
+python scripts/load_sample_postgres.py postgresql://admin:password@localhost:5432/shop
+
+export DATABASE_URL=postgresql://askdb_ro:...@localhost:5432/shop   # printed by the script
+streamlit run app.py        # or: python mcp_server.py
+```
+
+What changes and what doesn't:
+
+- **The semantic model stays the same.** `semantic/shop.yml` is written once, and each compiled query is translated to the connected database with sqlglot. A test runs every metric alone and with every dimension it supports (107 combinations) on PostgreSQL and on DuckDB and requires identical results. That test caught a real bug: `QUARTER()` does not exist in PostgreSQL, so the model now uses the standard `EXTRACT(QUARTER FROM ...)`.
+- **The model's saved answers carry over.** All 41 governed requests from the blind runs are replayed on PostgreSQL and checked against the reference results.
+- **The SQL fallback is prompted in the PostgreSQL dialect.** Its safety and plumbing are tested on PostgreSQL. Its accuracy has only been measured on DuckDB, since the blind runs used the DuckDB prompt.
+- **The database enforces the limits too.** Tests bypass the SQL check on purpose and confirm that PostgreSQL itself refuses writes, DDL and tables the role was not granted, cancels a slow query, and discards any setting a query tries to change.
+
+Connect with a role that can only `SELECT` the tables you want exposed. The agent should never use an admin account.
+
 ## Measuring accuracy
 
 ```bash
@@ -151,12 +171,12 @@ python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no
 python -m pytest -q
 ```
 
-77 tests cover the semantic compiler (including every metric with every dimension it claims to support, and 15 kinds of invalid request), the SQL check, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+112 tests: 98 run anywhere, and 14 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
 
 ## Adapting it to a real database
 
-1. Point `connect_readonly` at your warehouse (Postgres, Snowflake, BigQuery) through a read-only role.
-2. Write your metrics, dimensions and joins into a semantic model like `semantic/shop.yml`. This is where most of the accuracy comes from.
+1. Set `DATABASE_URL` to a PostgreSQL role that only has `SELECT` on the tables to expose. Other warehouses need a small backend class like `PostgresDatabase` in `askdb/database.py`.
+2. Write your metrics, dimensions and joins into a semantic model like `semantic/shop.yml` and point `SEMANTIC_MODEL` at it. This is where most of the accuracy comes from.
 3. Write 30 to 50 questions your team really asks, with reference queries, into `eval/questions.json`. Keep some held out, and include follow-ups and vague questions.
 4. Run the eval, read the failures, extend the catalog, repeat.
 
@@ -168,10 +188,12 @@ askdb/
   semantic.py       validates governed requests and compiles them to SQL
   agent.py          question + history -> governed request, SQL or a clarifying question -> check -> run -> repair -> summary
   guard.py          SQL safety check
-  db.py             sample data, read-only connection, schema description
+  database.py       DuckDB and PostgreSQL backends behind one interface
+  db.py             sample data, DuckDB connection and schema description
   llm.py            Anthropic, OpenAI and offline providers
 app.py              Streamlit chat interface
 mcp_server.py       MCP server with governed and guarded tools
+scripts/            build the DuckDB sample, load the sample into PostgreSQL
 eval/               question set, blind-run prompt and replies, live and replay graders
 tests/              unit tests
 ```

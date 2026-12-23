@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from askdb.agent import MAX_HISTORY_TURNS, Answer, ask, turn_from
-from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly
+from askdb.database import open_database
 from askdb.llm import OfflineDemoLLM, get_llm
 
 SAMPLE_QUESTIONS = [
@@ -21,9 +21,7 @@ st.set_page_config(page_title="Ask Your Database", page_icon="📊", layout="cen
 
 @st.cache_resource
 def load_resources():
-    if not DEFAULT_DB.exists():
-        build_sample_db()
-    return connect_readonly(DEFAULT_DB), get_llm()
+    return open_database(), get_llm()
 
 
 def render(answer: Answer, index: int, live: bool) -> None:
@@ -62,7 +60,7 @@ def render(answer: Answer, index: int, live: bool) -> None:
             st.caption(f"Fixed automatically after {answer.attempts - 1} failed attempt(s).")
 
 
-connection, llm = load_resources()
+database, llm = load_resources()
 st.session_state.setdefault("history", [])
 history: list[tuple[str, Answer]] = st.session_state.history
 
@@ -76,6 +74,7 @@ with st.sidebar:
             st.session_state.pending = sample
     if st.button("New conversation", width="stretch"):
         history.clear()
+    st.caption(f"Database: {database.label}")
     st.caption("Follow-ups work: ask a question, then try \"and for 2024?\" or \"only the Web channel\".")
     if isinstance(llm, OfflineDemoLLM):
         st.info("Offline demo mode: only the sample questions work. Set an API key to ask anything.")
@@ -96,7 +95,6 @@ if question:
     with st.chat_message("assistant"):
         with st.spinner("Working on it..."):
             earlier = [turn_from(answer) for _, answer in history][-MAX_HISTORY_TURNS:]
-            # One cursor per request keeps the shared connection thread-safe.
-            result = ask(question, connection.cursor(), llm, history=earlier)
+            result = ask(question, database.session(), llm, history=earlier)
     history.append((question, result))
     st.rerun()

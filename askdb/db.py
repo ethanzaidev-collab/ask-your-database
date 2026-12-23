@@ -59,6 +59,8 @@ CREATE TABLE order_items (
 );
 """
 
+SAMPLE_DDL = _DDL  # plain SQL that DuckDB and PostgreSQL both accept
+
 
 def _pick(rng: random.Random, weighted: list[tuple[str, int]]) -> str:
     names = [n for n, _ in weighted]
@@ -66,17 +68,8 @@ def _pick(rng: random.Random, weighted: list[tuple[str, int]]) -> str:
     return rng.choices(names, weights)[0]
 
 
-def build_sample_db(
-    path: Path | str = DEFAULT_DB,
-    seed: int = 7,
-    n_customers: int = 2000,
-    n_orders: int = 20000,
-) -> Path:
-    """Create a synthetic online-shop database. Same seed, same data."""
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        path.unlink()
+def sample_rows(seed: int = 7, n_customers: int = 2000, n_orders: int = 20000) -> dict[str, list[tuple]]:
+    """Generate the synthetic shop data. Same seed, same rows, whatever the database."""
     rng = random.Random(seed)
 
     customers = []
@@ -104,16 +97,27 @@ def build_sample_db(
         for product in rng.sample(products, rng.randint(1, 4)):
             items.append((oid, product[0], rng.randint(1, 3), product[3], rng.choice(_DISCOUNTS)))
 
+    return {"customers": customers, "products": products, "orders": orders, "order_items": items}
+
+
+def build_sample_db(
+    path: Path | str = DEFAULT_DB,
+    seed: int = 7,
+    n_customers: int = 2000,
+    n_orders: int = 20000,
+) -> Path:
+    """Create the synthetic online-shop database as a DuckDB file."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        path.unlink()
+    tables = sample_rows(seed, n_customers, n_orders)
+
     con = duckdb.connect(str(path))
     try:
         con.execute(_DDL)
         with tempfile.TemporaryDirectory() as tmp:
-            for table, rows in (
-                ("customers", customers),
-                ("products", products),
-                ("orders", orders),
-                ("order_items", items),
-            ):
+            for table, rows in tables.items():
                 csv_path = Path(tmp) / f"{table}.csv"
                 with csv_path.open("w", newline="") as fh:
                     csv.writer(fh).writerows(rows)

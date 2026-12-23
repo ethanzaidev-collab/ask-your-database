@@ -214,7 +214,7 @@
     "split": "test",
     "tier": "medium",
     "question": "How many completed orders were there in each quarter of 2025? Return the quarter number (1 to 4) and the count.",
-    "gold_sql": "SELECT QUARTER(order_date) AS quarter, COUNT(*) AS orders FROM orders WHERE status = 'completed' AND YEAR(order_date) = 2025 GROUP BY 1"
+    "gold_sql": "SELECT EXTRACT(QUARTER FROM order_date) AS quarter, COUNT(*) AS orders FROM orders WHERE status = 'completed' AND YEAR(order_date) = 2025 GROUP BY 1"
   },
   {
     "id": "t12",

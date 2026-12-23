@@ -21,15 +21,31 @@ def _types(*names: str) -> tuple[type, ...]:
 _FORBIDDEN = _types(
     "Insert", "Update", "Delete", "Merge", "Create", "Drop", "Alter", "AlterTable",
     "TruncateTable", "Command", "Copy", "Attach", "Detach", "Pragma", "Set",
-    "Use", "Transaction", "Commit", "Rollback", "Grant", "Into",
+    "Use", "Transaction", "Commit", "Rollback", "Grant", "Into", "Lock",
 )
 _QUERY = _types("Query") or _types("Select", "Union", "Intersect", "Except")
-_BLOCKED_FUNCTIONS = {"glob", "getenv", "current_setting", "system"}
-_BLOCKED_TEXT = re.compile(r"\b(read_\w+|\w+_scan|glob|getenv)\s*\(", re.IGNORECASE)
+_BLOCKED_FUNCTIONS = {"glob", "getenv", "current_setting", "set_config", "system", "xpath"}
+# Functions that read files, run other queries, change settings or stall the server.
+_BLOCKED_PREFIXES = ("read_", "pg_", "lo_", "dblink")
+_BLOCKED_TEXT = re.compile(
+    r"\b(read_\w+|\w+_scan|glob|getenv|pg_\w+|lo_\w+|dblink\w*|set_config|current_setting|\w*_to_xml\w*)\s*\(",
+    re.IGNORECASE,
+)
 
 
-def check_sql(sql: str, allowed_tables: set[str], max_rows: int = 200) -> str:
-    """Return a safe, row-limited version of ``sql`` or raise UnsafeSQL."""
+def check_sql(
+    sql: str,
+    allowed_tables: set[str],
+    max_rows: int = 200,
+    dialect: str = "duckdb",
+    read: str | None = None,
+) -> str:
+    """Return a safe, row-limited version of ``sql`` or raise UnsafeSQL.
+
+    ``dialect`` is the database the query will run on. ``read`` is the dialect
+    the query was written in when that differs: governed SQL is authored once
+    and translated to whichever database is connected.
+    """
     text = (sql or "").strip().rstrip(";").strip()
     if not text:
         raise UnsafeSQL("empty query")
@@ -37,7 +53,7 @@ def check_sql(sql: str, allowed_tables: set[str], max_rows: int = 200) -> str:
         raise UnsafeSQL("file and system functions are not allowed")
 
     try:
-        statements = [s for s in sqlglot.parse(text, read="duckdb") if s is not None]
+        statements = [s for s in sqlglot.parse(text, read=read or dialect) if s is not None]
     except SqlglotError as err:
         raise UnsafeSQL(f"could not parse SQL: {err}") from err
     if len(statements) != 1:
@@ -65,9 +81,14 @@ def check_sql(sql: str, allowed_tables: set[str], max_rows: int = 200) -> str:
             name = func.this.lower()
         else:
             name = func.sql_name().lower()
-        if name.startswith("read_") or name.endswith("_scan") or name in _BLOCKED_FUNCTIONS:
+        if (
+            name.startswith(_BLOCKED_PREFIXES)
+            or name.endswith("_scan")
+            or "_to_xml" in name
+            or name in _BLOCKED_FUNCTIONS
+        ):
             raise UnsafeSQL(f"function is not allowed: {name}")
 
     if tree.args.get("limit") is None:
         tree = tree.limit(max_rows)
-    return tree.sql(dialect="duckdb")
+    return tree.sql(dialect=dialect)

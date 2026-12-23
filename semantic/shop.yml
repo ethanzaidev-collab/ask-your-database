@@ -3,6 +3,9 @@
 version: 1
 model: shop
 
+# The SQL below is written once, in this dialect, and translated to the connected database.
+dialect: duckdb
+
 # "Now" for relative periods such as "last month". The sample data ends in 2025,
 # so the latest order date stands in for today. On live data use CURRENT_DATE.
 reference_date: "SELECT MAX(order_date) FROM orders"
@@ -28,7 +31,7 @@ dimensions:
   status: {table: orders, sql: orders.status, description: "Order status: completed, refunded, cancelled or pending."}
   order_date: {table: orders, sql: orders.order_date, description: Day the order was placed.}
   order_month: {table: orders, sql: "CAST(DATE_TRUNC('month', orders.order_date) AS DATE)", description: Month the order was placed (first day of the month).}
-  order_quarter: {table: orders, sql: "QUARTER(orders.order_date)", description: Quarter of the year the order was placed (1 to 4).}
+  order_quarter: {table: orders, sql: "EXTRACT(QUARTER FROM orders.order_date)", description: Quarter of the year the order was placed (1 to 4).}
   order_year: {table: orders, sql: "YEAR(orders.order_date)", description: Year the order was placed (a number).}
   product_name: {table: products, sql: products.name, description: Product name.}
   category: {table: products, sql: products.category, description: Product category.}

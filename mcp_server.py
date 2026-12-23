@@ -1,6 +1,7 @@
 """MCP server: lets any MCP client (Claude Desktop, IDE agents) query the database safely.
 
 Run with:  python mcp_server.py
+Set DATABASE_URL to use PostgreSQL; without it the bundled DuckDB sample is used.
 """
 
 from __future__ import annotations
@@ -10,8 +11,7 @@ try:  # MCP Python SDK 2.x
 except ImportError:  # SDK 1.x used the name FastMCP for the same class
     from mcp.server.fastmcp import FastMCP as MCPServer
 
-from askdb.agent import run_query as execute_query
-from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly, schema_text, table_names
+from askdb.database import open_database
 from askdb.guard import UnsafeSQL, check_sql
 from askdb.semantic import SemanticError, load_model
 
@@ -19,17 +19,11 @@ mcp = MCPServer("ask-your-database")
 MAX_ROWS = 200
 
 
-def _connect():
-    if not DEFAULT_DB.exists():
-        build_sample_db()
-    return connect_readonly(DEFAULT_DB)
-
-
-def _run(sql: str) -> dict:
-    con = _connect()
+def _run(sql: str, written_in: str | None = None) -> dict:
+    db = open_database()
     try:
-        safe_sql = check_sql(sql, table_names(con), MAX_ROWS)
-        columns, raw_rows = execute_query(con, safe_sql, MAX_ROWS)
+        safe_sql = check_sql(sql, db.table_names(), MAX_ROWS, dialect=db.dialect, read=written_in)
+        columns, raw_rows = db.run(safe_sql, MAX_ROWS)
         rows = [[str(v) if v is not None else None for v in row] for row in raw_rows]
         return {"sql": safe_sql, "columns": columns, "rows": rows}
     except UnsafeSQL as err:
@@ -37,7 +31,7 @@ def _run(sql: str) -> dict:
     except Exception as err:  # Database errors go back to the client as text.
         return {"error": f"Query failed: {err}"}
     finally:
-        con.close()
+        db.close()
 
 
 @mcp.tool()
@@ -66,26 +60,27 @@ def query_metrics(
         "order_by": order_by or [],
         "limit": limit,
     }
+    model = load_model()
     try:
-        sql = load_model().compile(request)
+        sql = model.compile(request)
     except SemanticError as err:
         return {"error": f"Request rejected: {err}"}
-    return _run(sql)
+    return _run(sql, written_in=model.dialect)
 
 
 @mcp.tool()
 def get_schema() -> str:
     """Tables, columns and sample values. Needed only for run_query."""
-    con = _connect()
+    db = open_database()
     try:
-        return schema_text(con)
+        return db.schema_text()
     finally:
-        con.close()
+        db.close()
 
 
 @mcp.tool()
 def run_query(sql: str) -> dict:
-    """Run one read-only SELECT for questions the governed catalog cannot express."""
+    """Run one read-only SELECT, in the connected database's dialect, for questions the catalog cannot express."""
     return _run(sql)
 
 

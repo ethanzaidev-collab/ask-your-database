@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import threading
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-import duckdb
-
-from .db import _safe_value, schema_text, table_names
+from .database import QueryError, as_database
+from .db import _safe_value
 from .guard import UnsafeSQL, check_sql
 from .llm import LLM, SUMMARY_MARKER
 from .semantic import SemanticError, SemanticModel, load_model
@@ -156,16 +154,15 @@ def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple]) -
 
 
 def run_query(
-    con: duckdb.DuckDBPyConnection, sql: str, max_rows: int = 200, timeout_s: float = 20.0
+    con: Any, sql: str, max_rows: int = 200, timeout_s: float = 20.0
 ) -> tuple[list[str], list[tuple[Any, ...]]]:
     """Run an already-checked query, stopping it if it runs longer than timeout_s."""
-    timer = threading.Timer(timeout_s, con.interrupt)
-    timer.start()
-    try:
-        cursor = con.execute(sql)
-        return [d[0] for d in cursor.description], cursor.fetchmany(max_rows)
-    finally:
-        timer.cancel()
+    return as_database(con).run(sql, max_rows, timeout_s)
+
+
+def system_prompt(label: str = "DuckDB") -> str:
+    """The system prompt, naming the SQL dialect of the connected database."""
+    return SQL_SYSTEM.replace("<one DuckDB SELECT statement>", f"<one {label} SELECT statement>")
 
 
 def _one_line(text: Any, limit: int = 300) -> str:
@@ -198,18 +195,19 @@ def history_text(history: list[Turn]) -> str:
 
 
 def build_prompt(
-    con: duckdb.DuckDBPyConnection,
+    con: Any,
     model: SemanticModel,
     question: str,
     feedback: str = "",
     history: list[Turn] | None = None,
 ) -> str:
     """The user message sent to the model for one question."""
+    db = as_database(con)
     parts = [
         f"Governed catalog:\n{model.catalog_text()}",
-        f"Schema (for the SQL fallback):\n{schema_text(con)}",
+        f"Schema (for the SQL fallback):\n{db.schema_text()}",
     ]
-    reference = model.reference_date(con)
+    reference = model.reference_date(db)
     if reference:
         parts.append(f"Reference date: {reference} (treat this as today for relative periods).")
     if history:
@@ -219,7 +217,7 @@ def build_prompt(
 
 def ask(
     question: str,
-    con: duckdb.DuckDBPyConnection,
+    con: Any,
     llm: LLM,
     max_rows: int = 200,
     max_attempts: int = 2,
@@ -232,14 +230,16 @@ def ask(
     ``history`` holds earlier turns of the same conversation, oldest first.
     """
     model = model or load_model()
-    allowed = table_names(con)
+    db = as_database(con)  # a Database, or a raw DuckDB connection
+    allowed = db.table_names()
+    system = system_prompt(db.label)
     just_asked = bool(history) and history[-1].kind == "clarify"
     feedback = ""
     last_sql: str | None = None
     last_error: str | None = None
 
     for attempt in range(1, max_attempts + 1):
-        raw = llm.complete(SQL_SYSTEM, build_prompt(con, model, question, feedback, history))
+        raw = llm.complete(system, build_prompt(db, model, question, feedback, history))
         try:
             plan = parse_plan(raw)
         except ValueError as err:
@@ -267,8 +267,10 @@ def ask(
             else:
                 reason = plan.get("reason") or "This question can't be answered from the available data."
                 return Answer(question, False, str(reason), attempts=attempt)
-            safe_sql = check_sql(last_sql, allowed, max_rows)
-            columns, rows = run_query(con, safe_sql, max_rows, timeout_s)
+            # Governed SQL is written in the model's dialect and translated; model SQL is already native.
+            written_in = model.dialect if source == "governed" else None
+            safe_sql = check_sql(last_sql, allowed, max_rows, dialect=db.dialect, read=written_in)
+            columns, rows = db.run(safe_sql, max_rows, timeout_s)
         except SemanticError as err:
             last_error = str(err)
             feedback = (
@@ -277,7 +279,7 @@ def ask(
                 "Fix the request, or write SQL if the catalog cannot express the question.\n"
             )
             continue
-        except (UnsafeSQL, duckdb.Error) as err:
+        except (UnsafeSQL, QueryError) as err:
             last_error = str(err)
             feedback = (
                 "\nYour previous query failed.\n"

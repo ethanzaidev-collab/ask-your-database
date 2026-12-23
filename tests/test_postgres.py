@@ -1,0 +1,205 @@
+"""PostgreSQL integration tests. They run when ASKDB_TEST_PG_DSN points at a server
+where the given account may create tables and roles, for example:
+
+    docker run -d -e POSTGRES_PASSWORD=pw -p 55432:5432 postgres:17
+    ASKDB_TEST_PG_DSN=postgresql://postgres:pw@localhost:55432/postgres python -m pytest -q
+"""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+for extra in (ROOT, ROOT / "eval", ROOT / "scripts"):
+    sys.path.insert(0, str(extra))
+
+ADMIN_DSN = os.environ.get("ASKDB_TEST_PG_DSN", "")
+pytestmark = pytest.mark.skipif(not ADMIN_DSN, reason="set ASKDB_TEST_PG_DSN to run the PostgreSQL tests")
+
+from askdb.agent import ask  # noqa: E402
+from askdb.database import DuckDBDatabase, PostgresDatabase, QueryError  # noqa: E402
+from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly  # noqa: E402
+from askdb.guard import check_sql  # noqa: E402
+from askdb.semantic import load_model  # noqa: E402
+
+TABLES = {"customers", "orders", "order_items", "products"}
+MODEL = load_model()
+
+
+@pytest.fixture(scope="module")
+def pg():
+    import psycopg
+    from load_sample_postgres import load_sample
+
+    read_only_dsn = load_sample(ADMIN_DSN)
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+        admin.execute("DROP TABLE IF EXISTS secret_notes")
+        admin.execute("CREATE TABLE secret_notes (note TEXT)")  # deliberately not granted to the agent
+        admin.execute("INSERT INTO secret_notes VALUES ('do not read')")
+    database = PostgresDatabase(read_only_dsn)
+    yield database
+    database.close()
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+        admin.execute("DROP TABLE IF EXISTS secret_notes")
+
+
+@pytest.fixture(scope="module")
+def duck():
+    if not DEFAULT_DB.exists():
+        build_sample_db()
+    database = DuckDBDatabase(connect_readonly(DEFAULT_DB))
+    yield database
+    database.close()
+
+
+class Scripted:
+    def __init__(self, *replies):
+        self.replies, self.systems = list(replies), []
+
+    def complete(self, system, user):
+        if system.startswith("[summary]"):
+            return "Summary."
+        self.systems.append(system)
+        return self.replies.pop(0)
+
+
+def governed(database, request, max_rows=200):
+    sql = check_sql(MODEL.compile(request), TABLES, max_rows, dialect=database.dialect, read=MODEL.dialect)
+    return database.run(sql, max_rows)[1]
+
+
+def test_schema_description_matches_the_duckdb_layout(pg, duck):
+    assert pg.table_names() == TABLES
+    text = pg.schema_text()
+    assert "Table orders (20000 rows)" in text and "'completed'" in text
+    assert "order_date DATE range: 2024-01-02 to 2025-12-30" in text
+    assert "secret_notes" not in text
+    assert [l for l in text.splitlines() if l.startswith("Table")] == [
+        l for l in duck.schema_text().splitlines() if l.startswith("Table")
+    ]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO customers VALUES (999999, 'x', 'y', 'z', '2024-01-01')",
+        "UPDATE products SET unit_price = 0",
+        "DELETE FROM orders",
+        "DROP TABLE order_items",
+        "CREATE TABLE sneaky (i int)",
+        "SELECT * FROM secret_notes",
+    ],
+)
+def test_database_refuses_writes_and_ungranted_tables_without_the_guard(pg, sql):
+    # These bypass the SQL check on purpose: the database itself must say no.
+    with pytest.raises(QueryError):
+        pg.run(sql)
+    assert pg.scalar("SELECT COUNT(*) FROM orders") == 20000
+
+
+def test_settings_changed_inside_a_query_do_not_persist(pg):
+    pg.run("SELECT set_config('default_transaction_read_only', 'off', false)")
+    pg.run("SELECT set_config('statement_timeout', '0', false)")
+    assert pg.scalar("SHOW default_transaction_read_only") == "on"
+    assert pg.scalar("SHOW transaction_read_only") == "on"
+    with pytest.raises(QueryError):
+        pg.run("CREATE TABLE sneaky (i int)")
+
+
+def test_slow_query_is_cancelled(pg):
+    started = time.monotonic()
+    with pytest.raises(QueryError, match="timeout|cancel"):
+        pg.run("SELECT pg_sleep(10)", timeout_s=0.5)
+    assert time.monotonic() - started < 5
+    assert pg.scalar("SELECT 1") == 1  # the connection is still usable
+
+
+def test_every_metric_and_dimension_agrees_with_duckdb(pg, duck):
+    from run_eval import same_result
+
+    checked = 0
+    for metric in MODEL.metrics:
+        assert same_result(governed(pg, {"metrics": [metric]}), governed(duck, {"metrics": [metric]})), metric
+        checked += 1
+        for dimension in MODEL.dimensions_for(metric):
+            request = {
+                "metrics": [metric],
+                "dimensions": [dimension],
+                "order_by": [{"field": dimension, "dir": "asc"}],
+                "limit": 200,
+            }
+            assert same_result(governed(pg, request), governed(duck, request)), (metric, dimension)
+            checked += 1
+    assert checked == len(MODEL.metrics) + sum(len(MODEL.dimensions_for(m)) for m in MODEL.metrics) >= 100
+
+
+def test_governed_blind_replies_pass_on_postgres(pg, duck):
+    """The model's saved governed requests give reference-correct answers on PostgreSQL too."""
+    from run_eval import load_cases, matches_reference
+
+    cases = {c["id"]: c for c in load_cases("all")}
+    checked = 0
+    for name in ("blind_run_dev.json", "blind_run_test.json"):
+        for item in json.loads((ROOT / "eval" / name).read_text()):
+            request = item["reply"].get("semantic")
+            if not request:
+                continue
+            expected = duck.con.execute(cases[item["id"]]["gold_sql"]).fetchall()
+            assert matches_reference(governed(pg, request), expected), item["id"]
+            checked += 1
+    assert checked >= 40
+
+
+def test_agent_end_to_end_on_postgres(pg):
+    llm = Scripted(
+        json.dumps({"semantic": {"metrics": ["revenue"], "dimensions": ["order_year"]}}),
+        json.dumps({"sql": "SELECT EXTRACT(YEAR FROM order_date)::int AS yr, COUNT(*) AS orders FROM orders GROUP BY 1"}),
+        json.dumps({"sql": "SELECT pg_sleep(1)"}),
+        json.dumps({"sql": "SELECT * FROM secret_notes"}),
+    )
+    first = ask("Revenue by year?", pg, llm)
+    assert first.answered and first.source == "governed" and "EXTRACT(YEAR FROM orders.order_date)" in first.sql
+    assert sorted(r[0] for r in first.rows) == [2024, 2025]
+    assert "one PostgreSQL SELECT statement" in llm.systems[0]
+
+    second = ask("Orders by year?", pg, llm)
+    assert second.answered and second.source == "sql" and sum(r[1] for r in second.rows) == 20000
+
+    blocked = ask("Sleep, then read the secrets", pg, llm)
+    assert not blocked.answered and blocked.error
+
+
+def test_follow_up_and_reference_date_on_postgres(pg):
+    from askdb.agent import turn_from
+
+    first = ask("Revenue by channel?", pg, Scripted(json.dumps({"semantic": {"metrics": ["revenue"], "dimensions": ["channel"]}})))
+    captured = []
+
+    class Capture(Scripted):
+        def complete(self, system, user):
+            captured.append(user)
+            return super().complete(system, user)
+
+    reply = {"semantic": {"metrics": ["revenue"], "dimensions": ["channel"], "filters": [{"dimension": "order_year", "op": "=", "value": 2024}]}}
+    second = ask("And for 2024?", pg, Capture(json.dumps(reply)), history=[turn_from(first)])
+    assert second.answered and len(second.rows) == 3
+    assert "Reference date: 2025-12-30" in captured[0] and "Conversation so far" in captured[0]
+
+
+def test_loader_returns_a_url_that_open_database_accepts(pg, monkeypatch):
+    from askdb.database import open_database
+    from load_sample_postgres import load_sample
+
+    url = load_sample(ADMIN_DSN, n_customers=50, n_orders=200, role="askdb_ro_tmp")
+    assert url.startswith("postgresql://askdb_ro_tmp:")
+    monkeypatch.setenv("DATABASE_URL", url)
+    database = open_database()
+    try:
+        assert database.label == "PostgreSQL" and database.scalar("SELECT COUNT(*) FROM orders") == 200
+    finally:
+        database.close()
+        load_sample(ADMIN_DSN)  # restore the full sample for any test that runs after this one
