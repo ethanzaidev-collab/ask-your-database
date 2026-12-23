@@ -12,13 +12,13 @@ AI Developer (personal demo project, built end to end)
 
 ## Description
 
-**Problem.** Business teams wait hours or days for an analyst to answer simple data questions, and generic chatbots can't be trusted near a production database.
+**Problem.** Business teams wait hours or days for an analyst to answer simple data questions, and generic chatbots can't be trusted near a production database: they write confident SQL that computes the wrong number.
 
-**Solution.** I built an agent that turns a plain-English question into SQL, runs it on a read-only connection, and returns the answer with a chart and the exact query for review. Metric definitions (for example, "revenue counts completed orders only") are set once and applied to every question. Five safety layers protect the database: a SQL check that allows a single SELECT over known tables, a read-only connection, no file or network access, time and memory limits on every query, and sanitising of data values before the model sees them. The same guarded query tool is also exposed as an MCP server for Claude Desktop and IDE agents.
+**Solution.** I built an agent that answers from governed metrics first. Metrics, dimensions and joins are defined once in a semantic layer; the model picks from that catalog and code compiles the SQL, so "revenue" means the same thing in every answer. Questions the catalog can't express fall back to model-written SQL and are labelled for review. Five safety layers protect the database: a SQL check that allows a single SELECT over known tables, a read-only connection, no file or network access, time and memory limits on every query, and sanitising of data values before the model sees them. The same tools are exposed as an MCP server for Claude Desktop and IDE agents.
 
-**Result.** In a blind run on a fixed test set of 14 questions, the agent got 14 of 14 right on the first attempt with Claude (method and raw model replies are in the repository). It declines questions the data can't answer instead of guessing, and blocks every write attempt. 39 automated tests cover the safety check and the agent loop.
+**Result.** In blind runs with Claude, the agent answered 20 of 20 development questions and 30 of 30 held-out test questions correctly on the first attempt, across easy, medium, hard and should-decline tiers. Every covered question went through governed metrics. The method, the raw model replies and a replay script are in the repository, and 71 automated tests run in CI on every push.
 
-**Stack.** Python, DuckDB, sqlglot, Streamlit, MCP, Anthropic and OpenAI APIs.
+**Stack.** Python, DuckDB, sqlglot, YAML semantic layer, Streamlit, MCP, Anthropic and OpenAI APIs.
 
 This is a personal demo project on a synthetic dataset. No client data is used.
 
