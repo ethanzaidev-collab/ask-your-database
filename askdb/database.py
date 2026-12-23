@@ -7,6 +7,7 @@ the transaction is always rolled back, so nothing a query does can persist.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 from typing import Any, Protocol
@@ -28,7 +29,7 @@ class Database(Protocol):
     def schema_text(self) -> str: ...
     def run(self, sql: str, max_rows: int = 200, timeout_s: float = 20.0) -> tuple[list[str], list[tuple]]: ...
     def scalar(self, sql: str) -> Any: ...
-    def session(self) -> "Database": ...
+    def session(self) -> Database: ...
     def close(self) -> None: ...
 
 
@@ -59,7 +60,7 @@ class DuckDBDatabase:
         finally:
             timer.cancel()
 
-    def session(self) -> "DuckDBDatabase":
+    def session(self) -> DuckDBDatabase:
         # One cursor per request keeps a shared connection thread-safe.
         return DuckDBDatabase(self.con.cursor())
 
@@ -102,10 +103,8 @@ class PostgresDatabase:
                 raise QueryError(str(err).strip()) from err
             finally:
                 # Always roll back: nothing a query sets or changes outlives it.
-                try:
+                with contextlib.suppress(self._psycopg.Error):
                     cur.execute("ROLLBACK")
-                except self._psycopg.Error:
-                    pass
 
     def run(self, sql: str, max_rows: int = 200, timeout_s: float = 20.0) -> tuple[list[str], list[tuple]]:
         return self._execute(sql, None, max_rows, timeout_s)
@@ -170,7 +169,7 @@ class PostgresDatabase:
                 lines.append(line)
         return "\n".join(lines)
 
-    def session(self) -> "PostgresDatabase":
+    def session(self) -> PostgresDatabase:
         return self  # queries are serialised by the lock
 
     def close(self) -> None:

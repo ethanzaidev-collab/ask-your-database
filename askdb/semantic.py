@@ -53,6 +53,8 @@ def _literal(value: Any) -> str:
     if isinstance(value, str):
         if any(ord(ch) < 32 for ch in value):
             raise SemanticError("filter value contains control characters")
+        if len(value) > 200:
+            raise SemanticError("filter value is too long")
         return "'" + value.replace("'", "''") + "'"
     raise SemanticError("filter values must be numbers or strings")
 
@@ -91,7 +93,7 @@ class SemanticModel:
             self._parents.setdefault(join["from"], []).append((join["to"], join["on"]))
 
     @classmethod
-    def from_file(cls, path: Path | str = DEFAULT_MODEL) -> "SemanticModel":
+    def from_file(cls, path: Path | str = DEFAULT_MODEL) -> SemanticModel:
         return cls(yaml.safe_load(Path(path).read_text()))
 
     def _paths(self, base: str) -> dict[str, list[tuple[str, str]]]:

@@ -107,6 +107,8 @@ def tidy_value(value: Any) -> Any:
     number = Decimal(str(value))
     if not number.is_finite():
         return value
+    if isinstance(value, Decimal) and value.as_tuple().exponent >= 0:
+        return int(value)  # a whole-number decimal, such as a year from EXTRACT on PostgreSQL
     if number == 0 or abs(number) >= 1:
         step = Decimal("0.01")
     else:

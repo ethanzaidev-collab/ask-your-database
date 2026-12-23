@@ -78,8 +78,8 @@ def test_schema_description_matches_the_duckdb_layout(pg, duck):
     assert "Table orders (20000 rows)" in text and "'completed'" in text
     assert "order_date DATE range: 2024-01-02 to 2025-12-30" in text
     assert "secret_notes" not in text
-    assert [l for l in text.splitlines() if l.startswith("Table")] == [
-        l for l in duck.schema_text().splitlines() if l.startswith("Table")
+    assert [line for line in text.splitlines() if line.startswith("Table")] == [
+        line for line in duck.schema_text().splitlines() if line.startswith("Table")
     ]
 
 

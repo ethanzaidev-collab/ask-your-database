@@ -53,7 +53,7 @@ def _canon(row) -> list[tuple[str, object]]:
 def _row_match(a, b) -> bool:
     if len(a) != len(b):
         return False
-    for (kind_a, x), (kind_b, y) in zip(a, b):
+    for (kind_a, x), (kind_b, y) in zip(a, b, strict=True):
         if kind_a != kind_b:
             return False
         if kind_a == "n":

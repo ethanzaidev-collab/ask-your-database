@@ -24,9 +24,19 @@ _FORBIDDEN = _types(
     "Use", "Transaction", "Commit", "Rollback", "Grant", "Into", "Lock",
 )
 _QUERY = _types("Query") or _types("Select", "Union", "Intersect", "Except")
-_BLOCKED_FUNCTIONS = {"glob", "getenv", "current_setting", "set_config", "system", "xpath"}
-# Functions that read files, run other queries, change settings or stall the server.
-_BLOCKED_PREFIXES = ("read_", "pg_", "lo_", "dblink")
+_BLOCKED_FUNCTIONS = {
+    "glob", "getenv", "getvariable", "current_setting", "set_config", "system", "xpath",
+    # Reveal the server, the account or the session, or touch sequences.
+    "version", "current_user", "session_user", "current_role", "current_database", "current_catalog",
+    "current_schema", "current_schemas", "current_query", "nextval", "setval", "currval", "lastval",
+}
+# Functions that read files, run other queries, change settings, stall the server or probe privileges.
+_BLOCKED_PREFIXES = ("read_", "pg_", "lo_", "dblink", "inet_", "has_", "txid_")
+# The same account and session values, written as bare keywords with no parentheses.
+_CALL_NAME = re.compile(r'^"?(\w+)"?\s*\(')  # the name in front of the opening parenthesis
+_BLOCKED_KEYWORDS = re.compile(
+    r"\b(current_user|session_user|current_role|current_catalog|current_schema)\b", re.IGNORECASE
+)
 _BLOCKED_TEXT = re.compile(
     r"\b(read_\w+|\w+_scan|glob|getenv|pg_\w+|lo_\w+|dblink\w*|set_config|current_setting|\w*_to_xml\w*)\s*\(",
     re.IGNORECASE,
@@ -51,6 +61,8 @@ def check_sql(
         raise UnsafeSQL("empty query")
     if _BLOCKED_TEXT.search(text):
         raise UnsafeSQL("file and system functions are not allowed")
+    if _BLOCKED_KEYWORDS.search(text):
+        raise UnsafeSQL("account and session values are not allowed")
 
     try:
         statements = [s for s in sqlglot.parse(text, read=read or dialect) if s is not None]
@@ -76,19 +88,31 @@ def check_sql(
         if name not in allowed and name not in cte_names:
             raise UnsafeSQL(f"unknown table: {table.name}")
 
-    for func in tree.find_all(exp.Func):
-        if isinstance(func, exp.Anonymous) and isinstance(func.this, str):
-            name = func.this.lower()
-        else:
-            name = func.sql_name().lower()
-        if (
-            name.startswith(_BLOCKED_PREFIXES)
-            or name.endswith("_scan")
-            or "_to_xml" in name
-            or name in _BLOCKED_FUNCTIONS
-        ):
-            raise UnsafeSQL(f"function is not allowed: {name}")
+    for dot in tree.find_all(exp.Dot):
+        if isinstance(dot.expression, exp.Func):
+            raise UnsafeSQL("schema-qualified functions are not allowed")
 
-    if tree.args.get("limit") is None:
+    for func in tree.find_all(exp.Func):
+        # A function can hide behind quotes ("pg_sleep"(1)) or a parser alias (version() is parsed
+        # as CURRENT_VERSION), so check every name it goes by, including how it will be written out.
+        names = {func.sql_name().lower()}
+        if isinstance(func, exp.Anonymous) and func.name:
+            names.add(func.name.lower())
+        written = _CALL_NAME.match(func.sql(dialect=dialect))
+        if written:
+            names.add(written.group(1).lower())
+        for name in names:
+            if (
+                name.startswith(_BLOCKED_PREFIXES)
+                or name.endswith("_scan")
+                or "_to_xml" in name
+                or name in _BLOCKED_FUNCTIONS
+            ):
+                raise UnsafeSQL(f"function is not allowed: {name}")
+
+    # Keep a small top-level LIMIT; replace a missing, huge or non-numeric one (LIMIT ALL).
+    limit = tree.args.get("limit")
+    wanted = limit.expression if limit is not None else None
+    if not (isinstance(wanted, exp.Literal) and wanted.is_int and int(wanted.this) <= max_rows):
         tree = tree.limit(max_rows)
     return tree.sql(dialect=dialect)

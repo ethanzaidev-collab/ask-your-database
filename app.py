@@ -24,6 +24,19 @@ def load_resources():
     return open_database(), get_llm()
 
 
+def styled(frame: pd.DataFrame):
+    """Readable numbers: thousands separators, two decimals for amounts, plain years."""
+    formats = {}
+    for column in frame.columns:
+        series = frame[column]
+        if pd.api.types.is_float_dtype(series):
+            small = bool(len(series)) and series.abs().max() < 1
+            formats[column] = "{:,.4g}" if small else "{:,.2f}"
+        elif pd.api.types.is_integer_dtype(series) and len(series) and series.abs().max() >= 10_000:
+            formats[column] = "{:,}"  # counts get separators; years and small numbers stay plain
+    return frame.style.format(formats, na_rep="")
+
+
 def render(answer: Answer, index: int, live: bool) -> None:
     if answer.clarification:
         st.markdown(answer.clarification)
@@ -53,7 +66,7 @@ def render(answer: Answer, index: int, live: bool) -> None:
             st.line_chart(plot)
         else:
             st.bar_chart(plot)
-    st.dataframe(frame, hide_index=True, width="stretch")
+    st.dataframe(styled(frame), hide_index=True, width="stretch")
     with st.expander("SQL that was run"):
         st.code(answer.sql, language="sql")
         if answer.attempts > 1:
@@ -92,9 +105,8 @@ question = st.chat_input("Ask about customers, orders, products or revenue") or 
 if question:
     with st.chat_message("user"):
         st.markdown(question)
-    with st.chat_message("assistant"):
-        with st.spinner("Working on it..."):
-            earlier = [turn_from(answer) for _, answer in history][-MAX_HISTORY_TURNS:]
-            result = ask(question, database.session(), llm, history=earlier)
+    with st.chat_message("assistant"), st.spinner("Working on it..."):
+        earlier = [turn_from(answer) for _, answer in history][-MAX_HISTORY_TURNS:]
+        result = ask(question, database.session(), llm, history=earlier)
     history.append((question, result))
     st.rerun()

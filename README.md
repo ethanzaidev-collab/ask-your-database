@@ -76,7 +76,7 @@ Why this matters: when the model writes SQL freehand, its typical failure is a c
 
 | Layer | What it stops |
 |---|---|
-| SQL check (`askdb/guard.py`) | Anything that is not a single `SELECT`: updates, deletes, DDL, multiple statements, unknown tables, system schemas, file-reading functions. Adds a row limit. Applies to compiled and model-written SQL alike. |
+| SQL check (`askdb/guard.py`) | Anything that is not a single `SELECT`: updates, deletes, DDL, multiple statements, unknown tables, system schemas, file-reading functions, and functions that reveal the server, the account or its privileges. Function names are checked after parsing, so quoting or schema-qualifying a name does not hide it. A missing, oversized or `LIMIT ALL` row limit is replaced with the cap. Applies to compiled and model-written SQL alike. |
 | Read-only connection | DuckDB is opened read-only. On PostgreSQL the agent connects as a role that only has `SELECT` on the exposed tables, and every query runs in a `READ ONLY` transaction that is always rolled back, so nothing a query sets or changes can persist. |
 | No external access | DuckDB's file and network access is switched off. On PostgreSQL the check blocks `pg_*`, large-object, `dblink` and query-to-XML functions, `SELECT INTO`, row locks, data-modifying CTEs and the system catalogs. |
 | Resource limits | A query that runs past its time limit is stopped (an interrupt on DuckDB, `statement_timeout` on PostgreSQL). On DuckDB memory and threads are capped and the settings are locked. |
@@ -171,7 +171,9 @@ python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no
 python -m pytest -q
 ```
 
-112 tests: 98 run anywhere, and 14 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+164 tests: 150 run anywhere, and 14 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+
+`tests/test_hardening.py` holds the adversarial cases: 37 bypass attempts against the SQL check (quoted and schema-qualified function names, hidden subqueries, shadowed table names, stacked statements), a runaway recursive query that must be stopped by the time limit, more than 400 malformed model replies that must never crash the agent, concurrent sessions, and a checksum on the sample data so the saved runs cannot drift silently. CI also runs `ruff check`.
 
 ## Adapting it to a real database
 
@@ -195,7 +197,7 @@ app.py              Streamlit chat interface
 mcp_server.py       MCP server with governed and guarded tools
 scripts/            build the DuckDB sample, load the sample into PostgreSQL
 eval/               question set, blind-run prompt and replies, live and replay graders
-tests/              unit tests
+tests/              unit, PostgreSQL integration and adversarial tests
 ```
 
 ## License

@@ -2,6 +2,7 @@ import json
 import sys
 from pathlib import Path
 
+import duckdb
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -94,9 +95,9 @@ def test_sample_db_is_deterministic(tmp_path):
 
 def test_connection_is_read_only_and_sandboxed(con):
     assert table_names(con) == TABLES
-    with pytest.raises(Exception):
+    with pytest.raises(duckdb.Error):
         con.execute("DELETE FROM orders")
-    with pytest.raises(Exception):
+    with pytest.raises(duckdb.Error):
         con.execute("SELECT * FROM read_csv('/etc/passwd')")
 
 
@@ -250,9 +251,9 @@ def test_slow_query_is_stopped(con):
 
 
 def test_queries_cannot_change_session_settings(con):
-    with pytest.raises(Exception):
+    with pytest.raises(duckdb.Error):
         con.execute("SET enable_external_access = true")
-    with pytest.raises(Exception):
+    with pytest.raises(duckdb.Error):
         con.execute("SET memory_limit = '64GB'")
 
 
