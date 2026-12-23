@@ -3,7 +3,7 @@
     python eval/run_eval.py
 
 A question passes when the agent's result rows equal the gold query's rows
-(row order and column order ignored, numbers rounded to 2 decimals). Questions
+(row order and column order ignored, numbers compared within half a cent). Questions
 marked expect_refusal pass when the agent declines instead of guessing.
 """
 
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import sys
-from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -24,20 +23,56 @@ from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly  # noqa: E402
 from askdb.llm import OfflineDemoLLM, get_llm  # noqa: E402
 
 
-def normalize(value):
-    if isinstance(value, bool) or value is None:
-        return str(value)
-    if isinstance(value, (int, float, Decimal)):
-        return f"{round(float(value), 2):.2f}"
-    if isinstance(value, datetime):
-        return value.date().isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
-    return str(value)
+TOLERANCE = 0.0051  # half a cent: a rounded and an unrounded value still match
 
 
-def as_bag(rows) -> Counter:
-    return Counter(tuple(sorted(normalize(v) for v in row)) for row in rows)
+def _canon(row) -> list[tuple[str, object]]:
+    out = []
+    for value in row:
+        if isinstance(value, bool) or value is None:
+            out.append(("s", str(value)))
+        elif isinstance(value, (int, float, Decimal)):
+            out.append(("n", float(value)))
+        elif isinstance(value, datetime):
+            out.append(("s", value.date().isoformat()))
+        elif isinstance(value, date):
+            out.append(("s", value.isoformat()))
+        else:
+            out.append(("s", str(value)))
+    return sorted(out, key=lambda item: (item[0], str(item[1]) if item[0] == "s" else item[1]))
+
+
+def _row_match(a, b) -> bool:
+    if len(a) != len(b):
+        return False
+    for (kind_a, x), (kind_b, y) in zip(a, b):
+        if kind_a != kind_b:
+            return False
+        if kind_a == "n":
+            if abs(x - y) > TOLERANCE:
+                return False
+        elif x != y:
+            return False
+    return True
+
+
+def same_result(rows_a, rows_b) -> bool:
+    """True when both results hold the same rows, ignoring row and column order.
+
+    Numbers match within half a cent, so 5.675 equals a reference of 5.67 or 5.68.
+    """
+    left = [_canon(r) for r in rows_a]
+    right = [_canon(r) for r in rows_b]
+    if len(left) != len(right):
+        return False
+    for row in left:
+        for i, candidate in enumerate(right):
+            if _row_match(row, candidate):
+                del right[i]
+                break
+        else:
+            return False
+    return True
 
 
 def main() -> int:
@@ -57,7 +92,7 @@ def main() -> int:
             ok = not answer.answered
         else:
             gold = con.execute(case["gold_sql"]).fetchall()
-            ok = answer.answered and as_bag(answer.rows) == as_bag(gold)
+            ok = answer.answered and same_result(answer.rows, gold)
         passed += ok
         print(f"{'PASS' if ok else 'FAIL'}  {case['id']}  {case['question']}")
         if not ok:

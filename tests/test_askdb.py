@@ -188,3 +188,21 @@ def test_gold_queries_pass_the_guard_unchanged(con):
         raw = con.execute(case["gold_sql"]).fetchall()
         guarded = con.execute(check_sql(case["gold_sql"], TABLES)).fetchall()
         assert raw and raw == guarded, case["id"]
+
+
+def test_eval_grader_compares_numbers_with_tolerance():
+    from datetime import date
+    from decimal import Decimal
+
+    sys.path.insert(0, str(ROOT / "eval"))
+    from run_eval import same_result
+
+    assert same_result([(Decimal("37023.3250"),)], [(Decimal("37023.33"),)])
+    assert same_result([(5.675,)], [(5.67,)]) and same_result([(5.675,)], [(5.68,)])
+    assert same_result([(1383,)], [(1383.0,)])
+    assert same_result([("a", 1), ("b", 2)], [(2, "b"), (1, "a")])
+    assert same_result([(date(2025, 1, 1), 10)], [(date(2025, 1, 1), 10)])
+    assert not same_result([(410,)], [(411,)])
+    assert not same_result([(Decimal("1.00"),)], [(Decimal("1.02"),)])
+    assert not same_result([("a", 1)], [("a", 1), ("b", 2)])
+    assert not same_result([("a", 1)], [("b", 1)])

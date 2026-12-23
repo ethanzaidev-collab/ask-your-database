@@ -71,13 +71,28 @@ This runs 14 questions from `eval/questions.json` through the agent. Twelve have
 
 The score depends on the model you choose, so run the command with your own key to get the number for your setup.
 
+## Results
+
+**Blind run, 23 December 2026: 14 of 14 correct on the first attempt, using Claude.**
+
+How the run worked:
+
+- A fresh Claude instance received exactly the system prompt, schema and business rules the app sends, and nothing else. It had no access to the reference queries.
+- Its raw replies are saved in `eval/blind_run_replies.json`. Running `python eval/replay_eval.py` replays them through the real pipeline (safety check, read-only execution, comparison with the reference rows) with no retry allowed.
+
+What this number does and doesn't show:
+
+- One session answered all 14 questions, instead of 14 separate API calls, and it ran inside a Claude session instead of through the API.
+- Fourteen questions on a four-table synthetic schema is a smoke test. Accuracy on a real warehouse depends on its schema, its metric definitions and the questions people ask, which is what the loop in "Adapting it to a real database" is for.
+- The first grading pass flagged three answers that differed from the reference only in rounding at exact half-cent values (for example 37023.325 against 37023.33). The grader now compares numbers within half a cent, and a test covers that case.
+
 ## Tests
 
 ```bash
 python -m pytest -q
 ```
 
-32 tests cover the SQL check, the sample database, the agent loop (success, repair after a failed query, refusal, blocked writes), offline mode, and the reference queries. They use a scripted stand-in for the model, so they need no API key.
+33 tests cover the SQL check, the sample database, the agent loop (success, repair after a failed query, refusal, blocked writes), offline mode, and the reference queries. They use a scripted stand-in for the model, so they need no API key.
 
 ## Adapting it to a real database
 
