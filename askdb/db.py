@@ -137,8 +137,27 @@ def connect_readonly(path: Path | str = DEFAULT_DB) -> duckdb.DuckDBPyConnection
     return duckdb.connect(
         str(path),
         read_only=True,
-        config={"enable_external_access": "false"},
+        config={
+            "enable_external_access": "false",
+            "memory_limit": "1GB",
+            "threads": "2",
+            "lock_configuration": "true",  # queries cannot change these settings
+        },
     )
+
+
+def _safe_value(value: object, limit: int = 40) -> str:
+    """Make a database value safe to show to the model.
+
+    Values come from the data, so they are untrusted: a row could hold text
+    written to look like instructions. Collapse whitespace, drop control
+    characters and cap the length so a value stays a short, single-line label.
+    """
+    text = " ".join(str(value).split())
+    text = "".join(ch for ch in text if ch.isprintable())
+    if len(text) > limit:
+        text = text[:limit] + "..."
+    return repr(text)
 
 
 def table_names(con: duckdb.DuckDBPyConnection) -> set[str]:
@@ -176,7 +195,7 @@ def schema_text(con: duckdb.DuckDBPyConnection, max_values: int = 12) -> str:
                     values = con.execute(
                         f'SELECT DISTINCT "{column}" FROM "{table}" ORDER BY 1'
                     ).fetchall()
-                    line += " values: " + ", ".join(repr(v[0]) for v in values)
+                    line += " values: " + ", ".join(_safe_value(v[0]) for v in values)
             elif dtype == "DATE":
                 low, high = con.execute(
                     f'SELECT MIN("{column}"), MAX("{column}") FROM "{table}"'

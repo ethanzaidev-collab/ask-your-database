@@ -1,5 +1,7 @@
 # Ask Your Database
 
+[![tests](https://github.com/ethanzaidev-collab/ask-your-database-/actions/workflows/tests.yml/badge.svg)](https://github.com/ethanzaidev-collab/ask-your-database-/actions/workflows/tests.yml)
+
 Ask a business question in plain English. Get the answer, a chart, and the exact SQL that produced it, from a database the agent can read but never change.
 
 > Demo project by Ethan. It runs on a synthetic online-shop dataset (2,000 customers, 20,000 orders) that the repo generates itself, so there is no client data here.
@@ -12,16 +14,18 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 - **Follows your metric definitions.** Rules such as "revenue counts completed orders only" live in one place and are applied to every question.
 - **Fixes its own mistakes.** If a query fails, the agent reads the database error and tries once more.
 - **Says no instead of guessing.** A question the data can't answer (profit margin, when there is no cost data) gets a clear "I can't answer that from this data".
-- **Cannot damage the database.** Three independent layers, described below.
+- **Cannot damage the database.** Five independent layers, described below.
 - **Works with other AI tools.** The same safe query tool is exposed as an MCP server, so Claude Desktop or an IDE agent can use it.
 
-## Safety: three layers
+## Safety: five layers
 
 | Layer | What it stops |
 |---|---|
 | SQL check (`askdb/guard.py`) | Anything that is not a single `SELECT`: updates, deletes, DDL, multiple statements, unknown tables, system schemas, file-reading functions. Adds a row limit. |
 | Read-only connection | The database is opened read-only, so a write would fail even if the check missed it. |
 | No external access | DuckDB's file and network access is switched off for the session. |
+| Resource limits | A query that runs past its time limit is stopped. Memory and threads are capped, and the session settings are locked so a query cannot lift them. |
+| Untrusted data stays data | Sample values shown to the model come from the database, so they are flattened to short single-line labels. Text planted in a row cannot pose as instructions. |
 
 The tests in `tests/test_askdb.py` try 16 unsafe queries against the check and confirm that a write attempt through the agent leaves the data untouched.
 
@@ -93,7 +97,7 @@ What this number does and doesn't show:
 python -m pytest -q
 ```
 
-35 tests cover the SQL check, the sample database, the agent loop (success, repair after a failed query, refusal, blocked writes), offline mode, and the reference queries. They use a scripted stand-in for the model, so they need no API key.
+38 tests cover the SQL check, time and resource limits, hostile data values, the sample database, the agent loop (success, repair after a failed query, refusal, blocked writes), offline mode, and the reference queries. They use a scripted stand-in for the model, so they need no API key.
 
 ## Adapting it to a real database
 

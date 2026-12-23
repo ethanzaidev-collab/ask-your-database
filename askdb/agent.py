@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -111,12 +112,26 @@ def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple]) -
     return text or f"Returned {len(rows)} row(s)."
 
 
+def run_query(
+    con: duckdb.DuckDBPyConnection, sql: str, max_rows: int = 200, timeout_s: float = 20.0
+) -> tuple[list[str], list[tuple[Any, ...]]]:
+    """Run an already-checked query, stopping it if it runs longer than timeout_s."""
+    timer = threading.Timer(timeout_s, con.interrupt)
+    timer.start()
+    try:
+        cursor = con.execute(sql)
+        return [d[0] for d in cursor.description], cursor.fetchmany(max_rows)
+    finally:
+        timer.cancel()
+
+
 def ask(
     question: str,
     con: duckdb.DuckDBPyConnection,
     llm: LLM,
     max_rows: int = 200,
     max_attempts: int = 2,
+    timeout_s: float = 20.0,
 ) -> Answer:
     """Answer one question. Retries once with the error if the query fails."""
     allowed = table_names(con)
@@ -144,9 +159,7 @@ def ask(
         last_sql = str(plan["sql"])
         try:
             safe_sql = check_sql(last_sql, allowed, max_rows)
-            cursor = con.execute(safe_sql)
-            columns = [d[0] for d in cursor.description]
-            rows = cursor.fetchmany(max_rows)
+            columns, rows = run_query(con, safe_sql, max_rows, timeout_s)
         except (UnsafeSQL, duckdb.Error) as err:
             last_error = str(err)
             feedback = (

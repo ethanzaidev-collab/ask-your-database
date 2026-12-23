@@ -53,7 +53,7 @@ def main(replies_path: str) -> int:
             if answer.error:
                 print(f"      error: {answer.error}")
     print(f"\nFirst-attempt accuracy: {passed}/{len(cases)} = {passed / len(cases):.0%}")
-    return 0
+    return 0 if passed == len(cases) else 1
 
 
 if __name__ == "__main__":
