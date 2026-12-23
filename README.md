@@ -11,6 +11,9 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 - **Answers from governed metrics first.** The model picks metrics and dimensions from a catalog, and code compiles the SQL. The model does not get to re-invent how revenue is calculated.
 - **Falls back to SQL when it has to.** Questions the catalog can't express (medians, month-over-month change, retention) are answered with model-written SQL, and the answer is labelled so a reviewer knows to check it.
 - **Shows its work.** Every answer includes the SQL that ran and which path produced it.
+- **Holds a conversation.** Follow-ups such as "and for 2024?" or "only the Web channel" continue the previous request, and can refer to rows in the previous answer.
+- **Understands relative dates.** "Last month" and "so far this year" are measured from a reference date defined in the semantic model.
+- **Asks when the question is ambiguous.** "Top 5." gets a short clarifying question with clickable options, not a guess. It asks at most once.
 - **Fixes its own mistakes.** A rejected request or a failed query is fed back to the model for one more try.
 - **Says no instead of guessing.** A question the data can't answer (profit margin, when there is no cost data) gets a clear "I can't answer that from this data".
 - **Cannot damage the database.** Five independent layers, described below.
@@ -23,13 +26,13 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 question
    │
    ▼
-catalog + schema ──► model ──► JSON reply, one of three shapes
+catalog + schema + reference date + conversation so far ──► model ──► one JSON reply
                                  │
         ┌────────────────────────┼─────────────────────────┐
         ▼                        ▼                         ▼
- {"semantic": ...}          {"sql": ...}          {"sql": null, reason}
- compiled in code           written by model      declined, no query
- from semantic/shop.yml     labelled for review
+ {"semantic": ...}          {"sql": ...}          {"sql": null, reason}  declined
+ compiled in code           written by model      {"clarify": ...}       asks the user
+ from semantic/shop.yml     labelled for review   (no query is run)
         │                        │
         └───────────┬────────────┘
                     ▼
@@ -82,15 +85,23 @@ Why this matters: when the model writes SQL freehand, its typical failure is a c
 
 Blind runs on 23 December 2026, using Claude, one attempt per question with no retry:
 
-| Split | Easy | Medium | Hard | Should decline | Total | Via governed catalog |
-|---|---|---|---|---|---|---|
-| Dev (20 questions) | 4/4 | 10/10 | 2/2 | 4/4 | **20/20** | 13 of 16 answers |
-| Test, held out (30 questions) | 6/6 | 10/10 | 10/10 | 4/4 | **30/30** | 16 of 26 answers |
+| Tier | What it tests | Dev | Test (held out) |
+|---|---|---|---|
+| Easy | One table, one metric | 4/4 | 6/6 |
+| Medium | Joins, filters, grouping, top-N | 10/10 | 10/10 |
+| Hard | Windows, medians, retention, period comparisons | 2/2 | 10/10 |
+| Should decline | Missing data, write requests, an injection attempt | 4/4 | 4/4 |
+| Follow-up | "And for 2024?", "only the refunded ones", "those three countries" | 3/3 | 4/4 |
+| Relative | "Last month", "so far this year", a month named without a year | 2/2 | 3/3 |
+| Should ask | Ambiguous questions such as "Top 5." or "How did we do in Q3?" | 2/2 | 3/3 |
+| **Total** | | **27/27** | **40/40** |
+
+Which path produced the answers, across both runs: 28 of the 30 easy and medium answers and all 12 follow-up and relative answers came from governed metrics, while 11 of the 12 hard analytical answers fell back to SQL and were labelled for review.
 
 How the runs worked:
 
-- A fresh Claude instance received exactly the system prompt, catalog and schema the app sends, and nothing else. It had no access to the reference queries.
-- The prompt, the catalog and all 50 questions were committed before the test run. The dev run needed no tuning, so the test run used the same prompt.
+- A fresh Claude instance received exactly the system prompt, catalog, schema and conversation history the app sends, and nothing else. It had no access to the reference queries. `python eval/blind_prompt.py test` prints the prompt it was given.
+- The prompt, the catalog and all 67 questions were committed before the test run. The dev run needed no tuning, so the test run used the same prompt.
 - The raw replies are in `eval/blind_run_dev.json` and `eval/blind_run_test.json`. `python eval/replay_eval.py <file>` replays them through the real pipeline, and CI does this on every push.
 
 Read these numbers with care:
@@ -98,9 +109,8 @@ Read these numbers with care:
 - A perfect score means this question set no longer separates good from better on a four-table schema. It does not mean the agent is always right. Real warehouses have hundreds of tables, cryptic column names and dirty data, and published results on realistic benchmarks are well below 100%.
 - The questions and reference queries were written by the same author as the system.
 - Each split was answered in one model session, not as separate API calls, and inside a Claude session instead of through the API.
+- Whether a question "should" get a clarifying question is a judgement call. The five should-ask cases were chosen to be plainly ambiguous.
 - Grading ignores row and column order, compares numbers within half a cent, and accepts extra columns beside the reference ones.
-
-The useful result is the split in the last column: 28 of the 30 easy and medium answers went through governed metrics, while 11 of the 12 hard analytical answers fell back to SQL and were labelled for review.
 
 ## Run it
 
@@ -133,7 +143,7 @@ python eval/run_eval.py --split test          # live run, needs an API key
 python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no key needed
 ```
 
-`eval/questions.json` holds 50 questions in four tiers (easy, medium, hard, should-decline), split into 20 for development and 30 held out for testing. Each answerable question has a hand-written reference query.
+`eval/questions.json` holds 67 cases in seven tiers, split into 27 for development and 40 held out for testing. Each answerable case has a hand-written reference query, and follow-up cases carry their earlier turns.
 
 ## Tests
 
@@ -141,13 +151,13 @@ python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no
 python -m pytest -q
 ```
 
-71 tests cover the semantic compiler (including every metric with every dimension it claims to support, and 15 kinds of invalid request), the SQL check, time and resource limits, hostile data values, the agent loop, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+77 tests cover the semantic compiler (including every metric with every dimension it claims to support, and 15 kinds of invalid request), the SQL check, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
 
 ## Adapting it to a real database
 
 1. Point `connect_readonly` at your warehouse (Postgres, Snowflake, BigQuery) through a read-only role.
 2. Write your metrics, dimensions and joins into a semantic model like `semantic/shop.yml`. This is where most of the accuracy comes from.
-3. Write 30 to 50 questions your team really asks, with reference queries, into `eval/questions.json`. Keep some held out.
+3. Write 30 to 50 questions your team really asks, with reference queries, into `eval/questions.json`. Keep some held out, and include follow-ups and vague questions.
 4. Run the eval, read the failures, extend the catalog, repeat.
 
 ## Project layout
@@ -156,13 +166,13 @@ python -m pytest -q
 semantic/shop.yml   metrics, dimensions, joins and business rules
 askdb/
   semantic.py       validates governed requests and compiles them to SQL
-  agent.py          question -> governed request or SQL -> check -> run -> repair -> summary
+  agent.py          question + history -> governed request, SQL or a clarifying question -> check -> run -> repair -> summary
   guard.py          SQL safety check
   db.py             sample data, read-only connection, schema description
   llm.py            Anthropic, OpenAI and offline providers
 app.py              Streamlit chat interface
 mcp_server.py       MCP server with governed and guarded tools
-eval/               question set, blind-run replies, live and replay graders
+eval/               question set, blind-run prompt and replies, live and replay graders
 tests/              unit tests
 ```
 
