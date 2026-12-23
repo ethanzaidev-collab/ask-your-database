@@ -7,6 +7,7 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 ## What it does
 
 - **Answers questions from your data.** "Show monthly revenue for 2025" becomes a SQL query, a result table, a chart and a one-line summary.
+- **Gives clean numbers.** Money and ratios are rounded for reading in code, not left to the model, while the exact database values are kept for checks.
 - **Shows its work.** Every answer includes the SQL that ran, so an analyst can check it.
 - **Follows your metric definitions.** Rules such as "revenue counts completed orders only" live in one place and are applied to every question.
 - **Fixes its own mistakes.** If a query fails, the agent reads the database error and tries once more.
@@ -92,7 +93,7 @@ What this number does and doesn't show:
 python -m pytest -q
 ```
 
-33 tests cover the SQL check, the sample database, the agent loop (success, repair after a failed query, refusal, blocked writes), offline mode, and the reference queries. They use a scripted stand-in for the model, so they need no API key.
+35 tests cover the SQL check, the sample database, the agent loop (success, repair after a failed query, refusal, blocked writes), offline mode, and the reference queries. They use a scripted stand-in for the model, so they need no API key.
 
 ## Adapting it to a real database
 

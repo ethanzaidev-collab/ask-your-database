@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import duckdb
@@ -45,10 +46,30 @@ class Answer:
     summary: str
     sql: str | None = None
     columns: list[str] = field(default_factory=list)
-    rows: list[tuple[Any, ...]] = field(default_factory=list)
+    rows: list[tuple[Any, ...]] = field(default_factory=list)  # exact values from the database
+    display_rows: list[tuple[Any, ...]] = field(default_factory=list)  # numbers tidied for people
     chart: dict[str, str] | None = None
     attempts: int = 0
     error: str | None = None
+
+
+def tidy_value(value: Any) -> Any:
+    """Round a fractional number for display; leave everything else untouched.
+
+    Values of 1 or more keep 2 decimals (37023.3250 -> 37023.33). Smaller
+    values keep 4 significant digits, so a ratio like 0.054321 stays readable
+    as 0.05432 instead of collapsing to 0.05.
+    """
+    if isinstance(value, bool) or not isinstance(value, (float, Decimal)):
+        return value
+    number = Decimal(str(value))
+    if not number.is_finite():
+        return value
+    if number == 0 or abs(number) >= 1:
+        step = Decimal("0.01")
+    else:
+        step = Decimal(1).scaleb(number.adjusted() - 3)
+    return float(number.quantize(step, rounding=ROUND_HALF_UP))
 
 
 def parse_plan(raw: str) -> dict[str, Any]:
@@ -135,13 +156,15 @@ def ask(
             )
             continue
 
+        display_rows = [tuple(tidy_value(v) for v in row) for row in rows]
         return Answer(
             question=question,
             answered=True,
-            summary=_summarize(llm, question, columns, rows),
+            summary=_summarize(llm, question, columns, display_rows),
             sql=safe_sql,
             columns=columns,
             rows=rows,
+            display_rows=display_rows,
             chart=_clean_chart(plan.get("chart"), columns),
             attempts=attempt,
         )

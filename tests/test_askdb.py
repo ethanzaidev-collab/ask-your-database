@@ -7,7 +7,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from askdb.agent import ask, parse_plan  # noqa: E402
+from askdb.agent import ask, parse_plan, tidy_value  # noqa: E402
 from askdb.db import build_sample_db, connect_readonly, schema_text, table_names  # noqa: E402
 from askdb.guard import UnsafeSQL, check_sql  # noqa: E402
 from askdb.llm import OfflineDemoLLM  # noqa: E402
@@ -206,3 +206,31 @@ def test_eval_grader_compares_numbers_with_tolerance():
     assert not same_result([(Decimal("1.00"),)], [(Decimal("1.02"),)])
     assert not same_result([("a", 1)], [("a", 1), ("b", 2)])
     assert not same_result([("a", 1)], [("b", 1)])
+
+
+def test_tidy_value_rounds_for_display():
+    from decimal import Decimal
+
+    assert tidy_value(Decimal("37023.3250")) == 37023.33
+    assert tidy_value(Decimal("2075939.7080")) == 2075939.71
+    assert tidy_value(5.675) == 5.68
+    assert tidy_value(Decimal("0.054321")) == 0.05432
+    assert tidy_value(Decimal("19.99")) == 19.99
+    assert tidy_value(0.0) == 0.0
+    assert tidy_value(42) == 42 and tidy_value("abc") == "abc" and tidy_value(None) is None
+    assert tidy_value(True) is True
+
+
+def test_answer_keeps_exact_rows_and_tidy_display_rows(con):
+    from decimal import Decimal
+
+    llm = ScriptedLLM(
+        json.dumps(
+            {"sql": "SELECT SUM(quantity * unit_price * (1 - discount)) AS revenue FROM order_items"}
+        )
+    )
+    answer = ask("Total revenue across all orders?", con.cursor(), llm)
+    exact, shown = answer.rows[0][0], answer.display_rows[0][0]
+    assert isinstance(exact, Decimal) and -exact.as_tuple().exponent > 2
+    assert isinstance(shown, float) and round(shown, 2) == shown
+    assert abs(float(exact) - shown) <= 0.005

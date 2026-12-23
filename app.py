@@ -33,7 +33,7 @@ def render(answer: Answer) -> None:
             with st.expander("Details"):
                 st.code(answer.error)
         return
-    frame = pd.DataFrame(answer.rows, columns=answer.columns)
+    frame = pd.DataFrame(answer.display_rows, columns=answer.columns)
     if answer.chart:
         x, y = answer.chart["x"], answer.chart["y"]
         plot = frame[[x, y]].copy()
