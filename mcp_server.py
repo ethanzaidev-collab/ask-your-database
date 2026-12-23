@@ -11,8 +11,9 @@ except ImportError:  # SDK 1.x used the name FastMCP for the same class
     from mcp.server.fastmcp import FastMCP as MCPServer
 
 from askdb.agent import run_query as execute_query
-from askdb.db import BUSINESS_NOTES, DEFAULT_DB, build_sample_db, connect_readonly, schema_text, table_names
+from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly, schema_text, table_names
 from askdb.guard import UnsafeSQL, check_sql
+from askdb.semantic import SemanticError, load_model
 
 mcp = MCPServer("ask-your-database")
 MAX_ROWS = 200
@@ -24,19 +25,7 @@ def _connect():
     return connect_readonly(DEFAULT_DB)
 
 
-@mcp.tool()
-def get_schema() -> str:
-    """Tables, columns, sample values and the business rules for metrics."""
-    con = _connect()
-    try:
-        return f"{schema_text(con)}\n\nBusiness rules:\n{BUSINESS_NOTES}"
-    finally:
-        con.close()
-
-
-@mcp.tool()
-def run_query(sql: str) -> dict:
-    """Run one read-only SELECT. Returns columns and up to 200 rows, or an error."""
+def _run(sql: str) -> dict:
     con = _connect()
     try:
         safe_sql = check_sql(sql, table_names(con), MAX_ROWS)
@@ -49,6 +38,55 @@ def run_query(sql: str) -> dict:
         return {"error": f"Query failed: {err}"}
     finally:
         con.close()
+
+
+@mcp.tool()
+def get_catalog() -> str:
+    """The governed metrics and dimensions, plus the business rules. Read this first."""
+    return load_model().catalog_text()
+
+
+@mcp.tool()
+def query_metrics(
+    metrics: list[str],
+    dimensions: list[str] | None = None,
+    filters: list[dict] | None = None,
+    order_by: list[dict] | None = None,
+    limit: int | None = None,
+) -> dict:
+    """Query governed metrics. Preferred over run_query: the SQL is built from the official definitions.
+
+    filters: [{"dimension": name, "op": "=", "value": ...}] with ops =, !=, >, >=, <, <=, in, between.
+    order_by: [{"field": metric or dimension name, "dir": "asc" or "desc"}].
+    """
+    request = {
+        "metrics": metrics,
+        "dimensions": dimensions or [],
+        "filters": filters or [],
+        "order_by": order_by or [],
+        "limit": limit,
+    }
+    try:
+        sql = load_model().compile(request)
+    except SemanticError as err:
+        return {"error": f"Request rejected: {err}"}
+    return _run(sql)
+
+
+@mcp.tool()
+def get_schema() -> str:
+    """Tables, columns and sample values. Needed only for run_query."""
+    con = _connect()
+    try:
+        return schema_text(con)
+    finally:
+        con.close()
+
+
+@mcp.tool()
+def run_query(sql: str) -> dict:
+    """Run one read-only SELECT for questions the governed catalog cannot express."""
+    return _run(sql)
 
 
 if __name__ == "__main__":

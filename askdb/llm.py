@@ -50,42 +50,50 @@ class OpenAILLM:
         return response.choices[0].message.content or ""
 
 
-_REVENUE = "oi.quantity * oi.unit_price * (1 - oi.discount)"
 _OFFLINE_ANSWERS = [
     (
         ("month", "revenue"),
-        f"SELECT DATE_TRUNC('month', o.order_date) AS month, ROUND(SUM({_REVENUE}), 2) AS revenue "
-        "FROM orders o JOIN order_items oi ON oi.order_id = o.order_id "
-        "WHERE o.status = 'completed' AND YEAR(o.order_date) = 2025 GROUP BY 1 ORDER BY 1",
-        {"type": "line", "x": "month", "y": "revenue"},
+        {
+            "metrics": ["revenue"],
+            "dimensions": ["order_month"],
+            "filters": [{"dimension": "order_year", "op": "=", "value": 2025}],
+            "order_by": [{"field": "order_month", "dir": "asc"}],
+        },
+        {"type": "line", "x": "order_month", "y": "revenue"},
     ),
     (
         ("product",),
-        f"SELECT p.name AS product, ROUND(SUM({_REVENUE}), 2) AS revenue "
-        "FROM orders o JOIN order_items oi ON oi.order_id = o.order_id "
-        "JOIN products p ON p.product_id = oi.product_id "
-        "WHERE o.status = 'completed' GROUP BY 1 ORDER BY 2 DESC LIMIT 5",
-        {"type": "bar", "x": "product", "y": "revenue"},
+        {
+            "metrics": ["revenue"],
+            "dimensions": ["product_name"],
+            "order_by": [{"field": "revenue", "dir": "desc"}],
+            "limit": 5,
+        },
+        {"type": "bar", "x": "product_name", "y": "revenue"},
     ),
     (
         ("country",),
-        "SELECT c.country, COUNT(*) AS completed_orders "
-        "FROM orders o JOIN customers c ON c.customer_id = o.customer_id "
-        "WHERE o.status = 'completed' GROUP BY 1 ORDER BY 2 DESC",
+        {
+            "metrics": ["completed_orders"],
+            "dimensions": ["country"],
+            "order_by": [{"field": "completed_orders", "dir": "desc"}],
+        },
         {"type": "bar", "x": "country", "y": "completed_orders"},
     ),
     (
         ("channel",),
-        f"SELECT o.channel, ROUND(SUM({_REVENUE}), 2) AS revenue "
-        "FROM orders o JOIN order_items oi ON oi.order_id = o.order_id "
-        "WHERE o.status = 'completed' GROUP BY 1 ORDER BY 2 DESC",
+        {
+            "metrics": ["revenue"],
+            "dimensions": ["channel"],
+            "order_by": [{"field": "revenue", "dir": "desc"}],
+        },
         {"type": "bar", "x": "channel", "y": "revenue"},
     ),
 ]
 
 
 class OfflineDemoLLM:
-    """No API key needed. Answers a handful of sample questions with fixed SQL.
+    """No API key needed. Answers a handful of sample questions with fixed catalog requests.
 
     This is a stand-in for trying the app and for tests. It is not a model.
     """
@@ -94,9 +102,9 @@ class OfflineDemoLLM:
         if system.startswith(SUMMARY_MARKER):
             return "Offline demo mode: showing the query result without an AI-written summary."
         question = user.rsplit("Question:", 1)[-1].lower()
-        for keywords, sql, chart in _OFFLINE_ANSWERS:
+        for keywords, request, chart in _OFFLINE_ANSWERS:
             if all(k in question for k in keywords):
-                return json.dumps({"sql": sql, "chart": chart})
+                return json.dumps({"semantic": request, "chart": chart})
         return json.dumps(
             {
                 "sql": None,

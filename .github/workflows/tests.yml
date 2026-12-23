@@ -18,5 +18,5 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Unit tests
         run: python -m pytest -q
-      - name: Replay the saved blind eval run
-        run: python eval/replay_eval.py eval/blind_run_replies.json
+      - name: Replay the saved blind dev run
+        run: python eval/replay_eval.py eval/blind_run_dev.json --min 20

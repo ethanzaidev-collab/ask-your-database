@@ -1,0 +1,84 @@
+# Semantic model: the single place where metrics, dimensions and joins are defined.
+# The agent picks from this catalog; the compiler in askdb/semantic.py writes the SQL.
+version: 1
+model: shop
+
+rules:
+  - '"Orders" without a qualifier means all orders, whatever their status.'
+  - order_items.unit_price is the price at the time of sale; products.unit_price is the current list price.
+  - Money metrics count completed orders only, unless the question explicitly asks for another status.
+
+# Many-to-one joins, written from the detail table to the table it looks up.
+joins:
+  - {from: order_items, to: orders, "on": "order_items.order_id = orders.order_id"}
+  - {from: order_items, to: products, "on": "order_items.product_id = products.product_id"}
+  - {from: orders, to: customers, "on": "orders.customer_id = customers.customer_id"}
+
+dimensions:
+  country: {table: customers, sql: customers.country, description: Customer country.}
+  segment: {table: customers, sql: customers.segment, description: "Customer segment: Consumer, Small Business or Enterprise."}
+  customer_name: {table: customers, sql: customers.name, description: Customer name.}
+  signup_year: {table: customers, sql: "YEAR(customers.signup_date)", description: Year the customer signed up (a number).}
+  channel: {table: orders, sql: orders.channel, description: "Sales channel: Web, Mobile App or Marketplace."}
+  status: {table: orders, sql: orders.status, description: "Order status: completed, refunded, cancelled or pending."}
+  order_date: {table: orders, sql: orders.order_date, description: Day the order was placed.}
+  order_month: {table: orders, sql: "CAST(DATE_TRUNC('month', orders.order_date) AS DATE)", description: Month the order was placed (first day of the month).}
+  order_quarter: {table: orders, sql: "QUARTER(orders.order_date)", description: Quarter of the year the order was placed (1 to 4).}
+  order_year: {table: orders, sql: "YEAR(orders.order_date)", description: Year the order was placed (a number).}
+  product_name: {table: products, sql: products.name, description: Product name.}
+  category: {table: products, sql: products.category, description: Product category.}
+
+metrics:
+  revenue:
+    description: Net sales from completed orders (quantity x price at sale x (1 - discount)).
+    synonyms: [sales, turnover, income]
+    base: order_items
+    tables: [orders]
+    sql: "SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount)) FILTER (WHERE orders.status = 'completed')"
+  units_sold:
+    description: Units sold in completed orders.
+    synonyms: [quantity sold, items sold]
+    base: order_items
+    tables: [orders]
+    sql: "SUM(order_items.quantity) FILTER (WHERE orders.status = 'completed')"
+  average_order_value:
+    description: Revenue divided by the number of completed orders.
+    synonyms: [AOV, average basket]
+    base: order_items
+    tables: [orders]
+    sql: "SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount)) FILTER (WHERE orders.status = 'completed') / COUNT(DISTINCT orders.order_id) FILTER (WHERE orders.status = 'completed')"
+  average_discount_pct:
+    description: Average discount across all order lines, as a percentage from 0 to 100 (any order status).
+    base: order_items
+    sql: "100.0 * AVG(order_items.discount)"
+  order_count:
+    description: Number of orders, any status. Filter on status to narrow it.
+    synonyms: [orders, number of orders]
+    base: orders
+    sql: "COUNT(*)"
+  completed_orders:
+    description: Number of orders with status completed.
+    base: orders
+    sql: "COUNT(*) FILTER (WHERE orders.status = 'completed')"
+  refund_rate_pct:
+    description: Share of all orders that were refunded, as a percentage from 0 to 100.
+    synonyms: [refund rate]
+    base: orders
+    sql: "100.0 * COUNT(*) FILTER (WHERE orders.status = 'refunded') / COUNT(*)"
+  ordering_customers:
+    description: Distinct customers who placed at least one order (any status; filter on status to narrow it).
+    synonyms: [active customers, buyers]
+    base: orders
+    sql: "COUNT(DISTINCT orders.customer_id)"
+  customer_count:
+    description: Number of customers on record, whether or not they have ordered.
+    base: customers
+    sql: "COUNT(*)"
+  product_count:
+    description: Number of products in the catalogue.
+    base: products
+    sql: "COUNT(*)"
+  average_list_price:
+    description: Average current list price of products.
+    base: products
+    sql: "AVG(products.unit_price)"

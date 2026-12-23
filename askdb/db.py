@@ -12,15 +12,6 @@ import duckdb
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "shop.duckdb"
 
-# Business rules the model must follow. In a client project this block is
-# where the team's own metric definitions go.
-BUSINESS_NOTES = """\
-- Revenue = SUM(order_items.quantity * order_items.unit_price * (1 - order_items.discount)).
-- Revenue counts only orders with status = 'completed', unless the question says otherwise.
-- "Orders" without a qualifier means all orders, whatever their status.
-- order_items.unit_price is the price at the time of sale; products.unit_price is the current list price.
-"""
-
 _COUNTRIES = [
     ("United States", 30), ("United Kingdom", 12), ("Germany", 10),
     ("Singapore", 8), ("Australia", 8), ("Canada", 8), ("France", 7),

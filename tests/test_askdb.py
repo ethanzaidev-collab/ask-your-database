@@ -187,7 +187,8 @@ def test_gold_queries_pass_the_guard_unchanged(con):
     for case in gold:
         raw = con.execute(case["gold_sql"]).fetchall()
         guarded = con.execute(check_sql(case["gold_sql"], TABLES)).fetchall()
-        assert raw and raw == guarded, case["id"]
+        # No ORDER BY in some reference queries, so compare as sorted lists.
+        assert raw and sorted(map(repr, raw)) == sorted(map(repr, guarded)), case["id"]
 
 
 def test_eval_grader_compares_numbers_with_tolerance():
@@ -278,9 +279,187 @@ def test_mcp_tools_work_end_to_end():
 
     import mcp_server
 
-    assert {t.name for t in asyncio.run(mcp_server.mcp.list_tools())} == {"get_schema", "run_query"}
+    assert {t.name for t in asyncio.run(mcp_server.mcp.list_tools())} == {
+        "get_catalog", "query_metrics", "get_schema", "run_query"
+    }
     assert "Table orders" in mcp_server.get_schema()
     ok = mcp_server.run_query("SELECT COUNT(*) AS n FROM customers")
     assert ok["columns"] == ["n"] and ok["rows"] == [["2000"]]
     assert "rejected" in mcp_server.run_query("DROP TABLE customers")["error"]
     assert "failed" in mcp_server.run_query("SELECT no_such_column FROM customers")["error"]
+
+
+# --- semantic layer ------------------------------------------------------------
+
+from askdb.semantic import SemanticError, load_model  # noqa: E402
+
+MODEL = load_model()
+REVENUE = "oi.quantity * oi.unit_price * (1 - oi.discount)"
+ITEMS = "FROM orders o JOIN order_items oi ON oi.order_id = o.order_id"
+
+
+def _governed(con, request):
+    return con.execute(check_sql(MODEL.compile(request), TABLES)).fetchall()
+
+
+@pytest.mark.parametrize(
+    "request_, reference",
+    [
+        (
+            {"metrics": ["revenue"], "dimensions": ["channel"]},
+            f"SELECT o.channel, SUM({REVENUE}) {ITEMS} WHERE o.status = 'completed' GROUP BY 1",
+        ),
+        (
+            {
+                "metrics": ["revenue"],
+                "dimensions": ["order_month"],
+                "filters": [{"dimension": "order_year", "op": "=", "value": 2025}],
+            },
+            f"SELECT CAST(DATE_TRUNC('month', o.order_date) AS DATE), SUM({REVENUE}) {ITEMS} "
+            "WHERE o.status = 'completed' AND YEAR(o.order_date) = 2025 GROUP BY 1",
+        ),
+        (
+            {"metrics": ["average_order_value"]},
+            f"SELECT SUM({REVENUE}) / COUNT(DISTINCT o.order_id) {ITEMS} WHERE o.status = 'completed'",
+        ),
+        (
+            {
+                "metrics": ["revenue", "units_sold"],
+                "dimensions": ["country", "category"],
+                "filters": [
+                    {"dimension": "segment", "op": "in", "value": ["Enterprise", "Small Business"]},
+                    {"dimension": "order_date", "op": "between", "value": ["2024-07-01", "2025-06-30"]},
+                ],
+            },
+            f"SELECT c.country, p.category, SUM({REVENUE}), SUM(oi.quantity) {ITEMS} "
+            "JOIN customers c ON c.customer_id = o.customer_id JOIN products p ON p.product_id = oi.product_id "
+            "WHERE o.status = 'completed' AND c.segment IN ('Enterprise', 'Small Business') "
+            "AND o.order_date BETWEEN DATE '2024-07-01' AND DATE '2025-06-30' GROUP BY 1, 2",
+        ),
+        ({"metrics": ["customer_count"], "dimensions": ["segment"]}, "SELECT segment, COUNT(*) FROM customers GROUP BY 1"),
+        (
+            {"metrics": ["refund_rate_pct"], "dimensions": ["channel"]},
+            "SELECT channel, 100.0 * SUM(CASE WHEN status = 'refunded' THEN 1 ELSE 0 END) / COUNT(*) FROM orders GROUP BY 1",
+        ),
+        (
+            {"metrics": ["ordering_customers"], "filters": [{"dimension": "status", "op": "=", "value": "completed"}]},
+            "SELECT COUNT(DISTINCT customer_id) FROM orders WHERE status = 'completed'",
+        ),
+    ],
+)
+def test_governed_requests_match_hand_written_sql(con, request_, reference):
+    sys.path.insert(0, str(ROOT / "eval"))
+    from run_eval import same_result
+
+    got, want = _governed(con, request_), con.execute(reference).fetchall()
+    assert want and same_result(got, want)
+
+
+def test_every_metric_runs_with_every_dimension_it_claims(con):
+    for metric in MODEL.metrics:
+        assert _governed(con, {"metrics": [metric]})
+        for dimension in MODEL.dimensions_for(metric):
+            assert _governed(con, {"metrics": [metric], "dimensions": [dimension], "limit": 3})
+
+
+def test_order_and_limit(con):
+    rows = _governed(
+        con,
+        {"metrics": ["revenue"], "dimensions": ["product_name"], "order_by": [{"field": "revenue", "dir": "desc"}], "limit": 5},
+    )
+    values = [r[1] for r in rows]
+    assert len(rows) == 5 and values == sorted(values, reverse=True)
+
+
+@pytest.mark.parametrize(
+    "request_, message",
+    [
+        ({"metrics": []}, "at least one metric"),
+        ({"metrics": ["profit"]}, "unknown metric"),
+        ({"metrics": ["revenue"], "dimensions": ["planet"]}, "unknown dimension"),
+        ({"metrics": ["revenue", "customer_count"]}, "different tables"),
+        ({"metrics": ["customer_count"], "dimensions": ["category"]}, "no join path"),
+        ({"metrics": ["customer_count"], "filters": [{"dimension": "order_year", "op": "=", "value": 2025}]}, "no join path"),
+        ({"metrics": ["revenue"], "filters": [{"dimension": "channel", "op": "like", "value": "W%"}]}, "operator"),
+        ({"metrics": ["revenue"], "filters": [{"dimension": "revenue", "op": ">", "value": 1}]}, "only use dimensions"),
+        ({"metrics": ["revenue"], "filters": [{"dimension": "channel", "op": "=", "value": True}]}, "numbers or strings"),
+        ({"metrics": ["revenue"], "filters": [{"dimension": "channel", "op": "in", "value": []}]}, "non-empty"),
+        ({"metrics": ["revenue"], "order_by": [{"field": "country", "dir": "desc"}]}, "order_by"),
+        ({"metrics": ["revenue"], "limit": 100000}, "limit"),
+        ({"metrics": ["revenue"], "limit": True}, "limit"),
+        ({"metrics": "revenue"}, "list of names"),
+        ("revenue by month", "must be an object"),
+    ],
+)
+def test_bad_governed_requests_are_rejected(request_, message):
+    with pytest.raises(SemanticError, match=message):
+        MODEL.compile(request_)
+
+
+def test_filter_values_cannot_inject_sql(con):
+    hostile = "Web' OR '1'='1"
+    sql = MODEL.compile({"metrics": ["order_count"], "filters": [{"dimension": "channel", "op": "=", "value": hostile}]})
+    assert "'Web'' OR ''1''=''1'" in sql
+    assert _governed(con, {"metrics": ["order_count"], "filters": [{"dimension": "channel", "op": "=", "value": hostile}]}) == [(0,)]
+    with pytest.raises(SemanticError):
+        MODEL.compile({"metrics": ["order_count"], "filters": [{"dimension": "channel", "op": "=", "value": "a\nb"}]})
+
+
+def test_catalog_text_lists_metrics_dimensions_and_rules():
+    text = MODEL.catalog_text()
+    assert "- revenue:" in text and "- order_month:" in text and "Business rules:" in text
+    assert "works with: all dimensions" in text and "works with: country, segment" in text
+
+
+def test_agent_uses_the_governed_path(con):
+    request = {"metrics": ["customer_count"], "dimensions": ["segment"]}
+    llm = ScriptedLLM(json.dumps({"semantic": request, "chart": {"type": "bar", "x": "segment", "y": "customer_count"}}))
+    answer = ask("How many customers per segment?", con.cursor(), llm)
+    assert answer.answered and answer.source == "governed" and answer.request == request
+    assert answer.columns == ["segment", "customer_count"] and sum(r[1] for r in answer.rows) == 300
+    assert answer.chart == {"type": "bar", "x": "segment", "y": "customer_count"}
+    assert "Governed catalog:" in llm.prompts[0] and "Schema (for the SQL fallback):" in llm.prompts[0]
+
+
+def test_agent_falls_back_to_sql_when_the_catalog_cannot_express_it(con):
+    llm = ScriptedLLM(
+        json.dumps({"semantic": {"metrics": ["customer_count"], "dimensions": ["category"]}}),
+        json.dumps({"sql": "SELECT COUNT(*) AS customers FROM customers"}),
+    )
+    answer = ask("Customers by product category?", con.cursor(), llm)
+    assert answer.answered and answer.source == "sql" and answer.request is None and answer.attempts == 2
+    assert "no join path" in llm.prompts[1]
+
+
+def test_free_form_sql_answers_are_labelled(con):
+    llm = ScriptedLLM(json.dumps({"sql": "SELECT COUNT(*) AS n FROM orders"}))
+    assert ask("How many orders?", con.cursor(), llm).source == "sql"
+
+
+def test_grader_allows_extra_columns_but_not_missing_ones():
+    sys.path.insert(0, str(ROOT / "eval"))
+    from run_eval import matches_reference
+
+    assert matches_reference([("Wearables", 5.1)], [("Wearables",)])
+    assert matches_reference([("a", 1, 9), ("b", 2, 8)], [(1, "a"), (2, "b")])
+    assert not matches_reference([("Wearables",)], [("Wearables", 5.1)])
+    assert not matches_reference([("Audio", 5.1)], [("Wearables",)])
+    assert not matches_reference([("a", 1)], [("a", 1), ("b", 2)])
+
+
+def test_question_set_is_well_formed():
+    cases = json.loads((ROOT / "eval" / "questions.json").read_text())
+    ids = [c["id"] for c in cases]
+    assert len(ids) == len(set(ids)) == 50
+    assert all(c["split"] in ("dev", "test") and c["tier"] in ("easy", "medium", "hard", "refuse") for c in cases)
+    assert all(("gold_sql" in c) != bool(c.get("expect_refusal")) for c in cases)
+    assert sum(c["split"] == "test" for c in cases) == 30
+
+
+def test_mcp_query_metrics():
+    import mcp_server
+
+    assert "- revenue:" in mcp_server.get_catalog()
+    ok = mcp_server.query_metrics(["customer_count"], dimensions=["segment"])
+    assert ok["columns"] == ["segment", "customer_count"] and sum(int(r[1]) for r in ok["rows"]) == 2000
+    assert "rejected" in mcp_server.query_metrics(["profit"])["error"]

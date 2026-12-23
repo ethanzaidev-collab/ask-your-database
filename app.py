@@ -33,6 +33,10 @@ def render(answer: Answer) -> None:
             with st.expander("Details"):
                 st.code(answer.error)
         return
+    if answer.source == "governed":
+        st.caption("Governed answer: built from the official metric definitions.")
+    else:
+        st.caption("Free-form SQL: outside the governed catalog, so review the query below.")
     frame = pd.DataFrame(answer.display_rows, columns=answer.columns)
     if answer.chart:
         x, y = answer.chart["x"], answer.chart["y"]

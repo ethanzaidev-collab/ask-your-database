@@ -1,5 +1,6 @@
 duckdb>=1.0
 sqlglot>=25.0
+pyyaml>=6.0
 streamlit>=1.50
 pandas>=2.0
 python-dotenv>=1.0

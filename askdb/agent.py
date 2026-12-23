@@ -1,4 +1,4 @@
-"""The agent loop: question -> SQL -> safety check -> run -> repair -> summary."""
+"""The agent loop: question -> governed metrics or SQL -> safety check -> run -> repair -> summary."""
 
 from __future__ import annotations
 
@@ -10,27 +10,27 @@ from typing import Any
 
 import duckdb
 
-from .db import BUSINESS_NOTES, schema_text, table_names
+from .db import schema_text, table_names
 from .guard import UnsafeSQL, check_sql
 from .llm import LLM, SUMMARY_MARKER
+from .semantic import SemanticError, SemanticModel, load_model
 
 SQL_SYSTEM = """\
-You translate a business question into one DuckDB SQL query.
+You answer business questions about a database. Reply with one JSON object and nothing else.
 
-Rules:
-- Use only the tables and columns in the schema. Never invent a column.
-- Write a single read-only SELECT statement. No comments, no semicolon.
-- Follow the business rules exactly when they apply.
-- Give every output column a short, readable snake_case alias.
-- Return only the columns the question asks for.
-- If the question cannot be answered from this schema, do not guess.
+Prefer the governed catalog. It holds the company's official metrics and the dimensions they can be grouped or filtered by. Whenever the question can be expressed with it, reply:
+{"semantic": {"metrics": ["<metric>"], "dimensions": ["<dimension>"], "filters": [{"dimension": "<dimension>", "op": "<op>", "value": <value>}], "order_by": [{"field": "<metric or dimension>", "dir": "asc" | "desc"}], "limit": <whole number or null>}, "chart": <chart>}
+Filter operators: "=", "!=", ">", ">=", "<", "<=", "in" (value is a list) and "between" (value is [low, high], both included). Write dates as "YYYY-MM-DD".
+A request returns one column per dimension and per metric, named after them. Leave out "dimensions" for a single total.
 
-Reply with JSON only, in one of these two shapes:
-{"sql": "<query>", "chart": {"type": "bar" | "line" | "none", "x": "<column>", "y": "<column>"}}
+Only when the catalog cannot express the question, write the SQL yourself:
+{"sql": "<one DuckDB SELECT statement>", "chart": <chart>}
+SQL rules: use only tables and columns in the schema, never invent a column; a single read-only SELECT with no comments and no semicolon; apply the catalog's metric definitions and business rules when they are relevant; give output columns short snake_case aliases; return only the columns the question asks for.
+
+If the data cannot answer the question, or the question asks to change data, do not guess:
 {"sql": null, "reason": "<one sentence on what is missing>"}
 
-Use "line" for a trend over time, "bar" for a comparison across categories,
-and "none" for a single number or a wide table.
+<chart> is {"type": "bar" | "line" | "none", "x": "<output column>", "y": "<output column>"}. Use "line" for a trend over time, "bar" for a comparison across categories, and "none" for a single number or a wide table.
 """
 
 SUMMARY_SYSTEM = f"""{SUMMARY_MARKER}
@@ -46,6 +46,8 @@ class Answer:
     answered: bool
     summary: str
     sql: str | None = None
+    source: str | None = None  # "governed" (compiled from the catalog) or "sql" (written by the model)
+    request: dict[str, Any] | None = None  # the governed request, when source == "governed"
     columns: list[str] = field(default_factory=list)
     rows: list[tuple[Any, ...]] = field(default_factory=list)  # exact values from the database
     display_rows: list[tuple[Any, ...]] = field(default_factory=list)  # numbers tidied for people
@@ -82,8 +84,8 @@ def parse_plan(raw: str) -> dict[str, Any]:
         plan = json.loads(raw[start : end + 1])
     except json.JSONDecodeError as err:
         raise ValueError(f"reply was not valid JSON: {err}") from err
-    if not isinstance(plan, dict) or "sql" not in plan:
-        raise ValueError('reply JSON has no "sql" key')
+    if not isinstance(plan, dict) or not ("sql" in plan or "semantic" in plan):
+        raise ValueError('reply JSON needs a "semantic" or "sql" key')
     return plan
 
 
@@ -125,6 +127,15 @@ def run_query(
         timer.cancel()
 
 
+def build_prompt(con: duckdb.DuckDBPyConnection, model: SemanticModel, question: str, feedback: str = "") -> str:
+    """The user message sent to the model for one question."""
+    return (
+        f"Governed catalog:\n{model.catalog_text()}\n\n"
+        f"Schema (for the SQL fallback):\n{schema_text(con)}\n"
+        f"{feedback}\nQuestion: {question}"
+    )
+
+
 def ask(
     question: str,
     con: duckdb.DuckDBPyConnection,
@@ -132,19 +143,17 @@ def ask(
     max_rows: int = 200,
     max_attempts: int = 2,
     timeout_s: float = 20.0,
+    model: SemanticModel | None = None,
 ) -> Answer:
-    """Answer one question. Retries once with the error if the query fails."""
+    """Answer one question. Retries once with the error if the first try fails."""
+    model = model or load_model()
     allowed = table_names(con)
-    base_prompt = (
-        f"Schema:\n{schema_text(con)}\n\n"
-        f"Business rules:\n{BUSINESS_NOTES}\n"
-    )
     feedback = ""
     last_sql: str | None = None
     last_error: str | None = None
 
     for attempt in range(1, max_attempts + 1):
-        raw = llm.complete(SQL_SYSTEM, f"{base_prompt}{feedback}\nQuestion: {question}")
+        raw = llm.complete(SQL_SYSTEM, build_prompt(con, model, question, feedback))
         try:
             plan = parse_plan(raw)
         except ValueError as err:
@@ -152,20 +161,33 @@ def ask(
             feedback = f"\nYour previous reply was rejected: {err}. Reply with JSON only.\n"
             continue
 
-        if not plan.get("sql"):
-            reason = plan.get("reason") or "This question can't be answered from the available data."
-            return Answer(question, False, str(reason), attempts=attempt)
-
-        last_sql = str(plan["sql"])
+        request = plan.get("semantic")
         try:
+            if request:
+                source = "governed"
+                last_sql = model.compile(request)
+            elif plan.get("sql"):
+                source, request = "sql", None
+                last_sql = str(plan["sql"])
+            else:
+                reason = plan.get("reason") or "This question can't be answered from the available data."
+                return Answer(question, False, str(reason), attempts=attempt)
             safe_sql = check_sql(last_sql, allowed, max_rows)
             columns, rows = run_query(con, safe_sql, max_rows, timeout_s)
+        except SemanticError as err:
+            last_error = str(err)
+            feedback = (
+                "\nYour previous semantic request was rejected.\n"
+                f"Request: {json.dumps(request)}\nReason: {err}\n"
+                "Fix the request, or write SQL if the catalog cannot express the question.\n"
+            )
+            continue
         except (UnsafeSQL, duckdb.Error) as err:
             last_error = str(err)
             feedback = (
                 "\nYour previous query failed.\n"
                 f"Query: {last_sql}\nError: {err}\n"
-                "Write a corrected query.\n"
+                "Write a corrected reply.\n"
             )
             continue
 
@@ -175,6 +197,8 @@ def ask(
             answered=True,
             summary=_summarize(llm, question, columns, display_rows),
             sql=safe_sql,
+            source=source,
+            request=request if source == "governed" else None,
             columns=columns,
             rows=rows,
             display_rows=display_rows,
