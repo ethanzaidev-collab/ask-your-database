@@ -100,7 +100,7 @@ Read these numbers with care:
 - Each split was answered in one model session, not as separate API calls, and inside a Claude session instead of through the API.
 - Grading ignores row and column order, compares numbers within half a cent, and accepts extra columns beside the reference ones.
 
-The useful result is the split in the last column: 27 of the 30 easy and medium answers went through governed metrics, while 11 of the 12 hard analytical answers fell back to SQL and were labelled for review.
+The useful result is the split in the last column: 28 of the 30 easy and medium answers went through governed metrics, while 11 of the 12 hard analytical answers fell back to SQL and were labelled for review.
 
 ## Run it
 
