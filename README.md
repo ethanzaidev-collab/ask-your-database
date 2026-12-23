@@ -1,6 +1,6 @@
 # Ask Your Database
 
-[![tests](https://github.com/ethanzaidev-collab/ask-your-database-/actions/workflows/tests.yml/badge.svg)](https://github.com/ethanzaidev-collab/ask-your-database-/actions/workflows/tests.yml)
+[![tests](https://github.com/ethanzaidev-collab/ask-your-database/actions/workflows/tests.yml/badge.svg)](https://github.com/ethanzaidev-collab/ask-your-database/actions/workflows/tests.yml)
 
 Ask a business question in plain English. Get the answer, a chart, and the exact SQL that produced it, from a database the agent can read but never change.
 
