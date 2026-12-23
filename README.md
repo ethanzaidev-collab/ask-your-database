@@ -97,7 +97,7 @@ What this number does and doesn't show:
 python -m pytest -q
 ```
 
-38 tests cover the SQL check, time and resource limits, hostile data values, the sample database, the agent loop (success, repair after a failed query, refusal, blocked writes), offline mode, and the reference queries. They use a scripted stand-in for the model, so they need no API key.
+39 tests cover the SQL check, time and resource limits, hostile data values, the MCP tools, the sample database, the agent loop (success, repair after a failed query, refusal, blocked writes), offline mode, and the reference queries. They use a scripted stand-in for the model, so they need no API key.
 
 ## Adapting it to a real database
 

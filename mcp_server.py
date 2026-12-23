@@ -10,7 +10,7 @@ try:  # MCP Python SDK 2.x
 except ImportError:  # SDK 1.x used the name FastMCP for the same class
     from mcp.server.fastmcp import FastMCP as MCPServer
 
-from askdb.agent import run_query
+from askdb.agent import run_query as execute_query
 from askdb.db import BUSINESS_NOTES, DEFAULT_DB, build_sample_db, connect_readonly, schema_text, table_names
 from askdb.guard import UnsafeSQL, check_sql
 
@@ -40,7 +40,7 @@ def run_query(sql: str) -> dict:
     con = _connect()
     try:
         safe_sql = check_sql(sql, table_names(con), MAX_ROWS)
-        columns, raw_rows = run_query(con, safe_sql, MAX_ROWS)
+        columns, raw_rows = execute_query(con, safe_sql, MAX_ROWS)
         rows = [[str(v) if v is not None else None for v in row] for row in raw_rows]
         return {"sql": safe_sql, "columns": columns, "rows": rows}
     except UnsafeSQL as err:

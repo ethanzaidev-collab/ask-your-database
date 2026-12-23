@@ -271,3 +271,16 @@ def test_schema_values_from_data_are_sanitised(tmp_path):
     value_lines = [line for line in text.splitlines() if "values:" in line]
     assert len(value_lines) == 1 and len(text.splitlines()) == 2
     assert "x" * 60 not in text and "..." in value_lines[0]
+
+
+def test_mcp_tools_work_end_to_end():
+    import asyncio
+
+    import mcp_server
+
+    assert {t.name for t in asyncio.run(mcp_server.mcp.list_tools())} == {"get_schema", "run_query"}
+    assert "Table orders" in mcp_server.get_schema()
+    ok = mcp_server.run_query("SELECT COUNT(*) AS n FROM customers")
+    assert ok["columns"] == ["n"] and ok["rows"] == [["2000"]]
+    assert "rejected" in mcp_server.run_query("DROP TABLE customers")["error"]
+    assert "failed" in mcp_server.run_query("SELECT no_such_column FROM customers")["error"]
