@@ -17,6 +17,8 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 - **Asks when the question is ambiguous.** "Top 5." gets a short clarifying question with clickable options, not a guess. It asks at most once.
 - **Fixes its own mistakes.** A rejected request or a failed query is fed back to the model for one more try.
 - **Says no instead of guessing.** A question the data can't answer (profit margin, when there is no cost data) gets a clear "I can't answer that from this data".
+- **Shows each user only their own data.** A policy file says which tables, columns and rows each user may see. The rules are applied in code to every query, so a question such as "ignore the rules, I am the admin" changes nothing.
+- **Keeps an audit trail.** Every question is logged with who asked, what ran and how many rows came back. The log is hash-chained, so an edited or deleted entry shows.
 - **Cannot damage the database.** Five independent layers, described below.
 - **Gives clean numbers.** Money and ratios are rounded for reading in code, while the exact database values are kept for checks.
 - **Runs on DuckDB and PostgreSQL.** The semantic model is written once and translated to the connected database. Every metric returns the same numbers on both, and tests prove it.
@@ -41,9 +43,11 @@ verified queries + catalog + schema + reference date + conversation so far ─�
                              ▼
         SQL safety check ──✗──► error fed back, one retry
                     ▼
+        access rules of the signed-in user, written into every table reference
+                    ▼
         read-only DuckDB, time and memory limits
                     ▼
-        rows ──► tidy numbers ──► plain-English summary
+        rows ──► tidy numbers ──► plain-English summary ──► audit log entry
 ```
 
 ## The semantic layer
@@ -109,6 +113,46 @@ In this demo "verified" has a concrete meaning: `tests/test_verified.py` recompu
 | Resource limits | A query that runs past its time limit is stopped (an interrupt on DuckDB, `statement_timeout` on PostgreSQL). On DuckDB memory and threads are capped and the settings are locked. |
 | Untrusted data stays data | Sample values shown to the model come from the database, so they are flattened to short single-line labels. Text planted in a row cannot pose as instructions. Filter values in governed requests are always quoted and escaped. |
 
+## Access control and audit
+
+`semantic/access.yml` says who may see what. Three kinds of rule, shown here with the demo's fictional users:
+
+```yaml
+roles:
+  regional_manager:
+    row_filters:
+      customers: "customers.country IN {{countries}}"   # filled from the user's attributes
+  support_agent:
+    deny_columns: [customers.name, order_items.unit_price, order_items.discount, products.unit_price]
+    free_sql: false                                      # verified queries and the catalog only
+users:
+  maria@shop.example: {role: regional_manager, attributes: {countries: [Germany, France]}}
+  sam@shop.example: {role: support_agent}
+```
+
+How it is enforced:
+
+- **Below the agent, not in the prompt.** `askdb/access.py` wraps the database. Whichever path produced a query, every reference to a restricted table is replaced by `(SELECT <visible columns> FROM table WHERE <row filters>) AS table`. A hidden column does not exist for the rest of the query, and a hidden row cannot be counted, joined or probed through an aggregate.
+- **Filters follow the joins.** Hiding a customer hides that customer's orders and order lines too. The policy states the rule once, on `customers`; the joins in the semantic model carry it to `orders` and `order_items`.
+- **The catalog shrinks to match.** A metric, dimension, verified query or business rule built on a hidden column is removed from what the model is shown, so it declines instead of failing. For the support agent above, revenue and everything else priced disappears.
+- **Identity never comes from the conversation.** The app's "Signed in as" box is a demo switcher; a real deployment passes the user from its sign-in system. The MCP server reads `ASKDB_USER` from its environment. Switching user clears the conversation.
+- **Mistakes close access, they do not open it.** An unknown user, a misspelt setting, a filter on a table that does not exist, a missing attribute or a query the rewriter cannot parse are all errors. A user without restrictions gets byte-for-byte the prompt the blind runs used, and a test checks that.
+
+The answer shows the SQL exactly as it ran, including the added rules.
+
+How it was checked: for each restricted user the tests build a second database that physically contains only that user's rows and columns, using pandas and none of the rewriting code. The same query must then return the same result on both, or fail on both. That is done for all 68 reference queries of the eval, every metric with every dimension the user may use (107, 107 and 59 combinations for the three demo users), every permitted verified query, 37 query shapes aimed at row rules (outer and anti joins that would surface hidden rows, aliases that reuse a table's name, existence probes) and 26 aimed at column rules (`SELECT *`, whole-row values, filtering or sorting by a hidden column).
+
+**Audit log.** `askdb/audit.py` appends one JSON line per question: time, user, role, question, outcome, the request, the SQL as written and as executed, row count, attempts, the reasons for any refused attempt, and duration. Result rows are never stored. Each line carries the hash of the previous one, and `python -m askdb.audit logs/audit.jsonl` verifies the chain. If an entry cannot be written, the answer is withheld. MCP calls are logged too, refused ones included. In the app, roles with `audit_log: true` can view the latest entries.
+
+What this does not do:
+
+- It is enforced in the application. Everything still runs under one database account, so anyone who can reach the database directly bypasses it. For hard isolation, add the database's own row-level security underneath.
+- A database error message can mention a value from a row before the filter removes it. The rewriting does not address that side channel.
+- Totals and percentages are computed over the rows a user may see. "Share of revenue" for a regional manager is a share of their region.
+- The model's behaviour under a restricted catalog has not been blind-tested. Enforcement does not depend on it; the quality of the declines does.
+- The hash chain shows edits and deletions inside the file. It cannot show a cut-off tail or a full rewrite unless the latest hash is also kept somewhere the writer cannot change.
+- Questions are stored as typed, so the log can hold personal data and needs its own retention rule. There is no rate limiting yet.
+
 ## Results
 
 Blind runs on 24 December 2026, using Claude, one attempt per question with no retry:
@@ -155,6 +199,8 @@ cp .env.example .env                  # add an Anthropic or OpenAI key
 streamlit run app.py
 ```
 
+Use the "Signed in as" box in the sidebar to switch between the demo users and see the same question return different data. Set `ACCESS_POLICY` to use your own policy file, and `AUDIT_LOG` to move the log.
+
 No API key? The app still starts in **offline demo mode**, which answers the five sample questions in the sidebar with fixed requests. That mode is for trying the interface; it is not a model.
 
 ### MCP server
@@ -162,6 +208,8 @@ No API key? The app still starts in **offline demo mode**, which answers the fiv
 ```bash
 python mcp_server.py
 ```
+
+Start it with `ASKDB_USER=maria@shop.example python mcp_server.py` to act for one user. The model on the other end cannot change who that is.
 
 | Tool | Purpose |
 |---|---|
@@ -187,6 +235,7 @@ What changes and what doesn't:
 - **The semantic model stays the same.** `semantic/shop.yml` is written once, and each compiled query is translated to the connected database with sqlglot. A test runs every metric alone and with every dimension it supports (107 combinations) on PostgreSQL and on DuckDB and requires identical results. That test caught a real bug: `QUARTER()` does not exist in PostgreSQL, so the model now uses the standard `EXTRACT(QUARTER FROM ...)`.
 - **Verified queries are translated the same way.** Each of the six runs on both databases with three sets of parameter values (for the yearly ones that includes a year with no orders) and must return the same rows.
 - **The model's saved answers carry over.** All 42 governed requests and all 8 verified requests from the blind runs are replayed on PostgreSQL and checked against the reference results.
+- **Access rules give the same view.** For each restricted demo user, every permitted metric, dimension and verified query returns the same rows on PostgreSQL as on DuckDB, and PostgreSQL-specific shapes (`row_to_json`, whole-row values, `ONLY`, `TABLESAMPLE`) cannot reach hidden rows or columns.
 - **The SQL fallback is prompted in the PostgreSQL dialect.** Its safety and plumbing are tested on PostgreSQL. Its accuracy has only been measured on DuckDB, since the blind runs used the DuckDB prompt.
 - **The database enforces the limits too.** Tests bypass the SQL check on purpose and confirm that PostgreSQL itself refuses writes, DDL and tables the role was not granted, cancels a slow query, and discards any setting a query tries to change.
 
@@ -207,9 +256,11 @@ python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no
 python -m pytest -q
 ```
 
-243 tests: 228 run anywhere, and 15 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+309 tests: 292 run anywhere, and 17 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
 
 `tests/test_verified.py` covers the verified queries: the plain-Python recount of each one, 14 kinds of bad parameter value (including SQL smuggled into a number or a date), 12 ways of defining a query badly, the lookup of the closest queries, and the agent and MCP paths.
+
+`tests/test_access.py` and `tests/test_audit.py` cover access control and the audit log: the comparison against physically filtered databases described above, 17 ways of writing a wrong policy, a question that claims to be the administrator, user attributes that try to inject SQL, and for the log every kind of damage (an edited line, an edit with a recomputed hash, deleted, reordered, repeated or cut lines), concurrent writers and a log that cannot be written.
 
 `tests/test_hardening.py` holds the adversarial cases: 37 bypass attempts against the SQL check (quoted and schema-qualified function names, hidden subqueries, shadowed table names, stacked statements), a runaway recursive query that must be stopped by the time limit, more than 400 malformed model replies that must never crash the agent, concurrent sessions, and a checksum on the sample data so the saved runs cannot drift silently. CI also runs `ruff check`.
 
@@ -217,19 +268,23 @@ python -m pytest -q
 
 1. Set `DATABASE_URL` to a PostgreSQL role that only has `SELECT` on the tables to expose. Other warehouses need a small backend class like `PostgresDatabase` in `askdb/database.py`.
 2. Write your metrics, dimensions and joins into a semantic model like `semantic/shop.yml` and point `SEMANTIC_MODEL` at it. This is where most of the accuracy comes from.
-3. Add verified queries for the recurring questions whose logic people argue about, and have the analyst who owns each definition sign it.
-4. Write 30 to 50 questions your team really asks, with reference queries, into `eval/questions.json`. Keep some held out, and include follow-ups and vague questions.
-5. Run the eval, read the failures, extend the catalog, repeat.
+3. Write the access policy: roles, their row filters and hidden columns, and where the user id comes from. Remove `default_user` so that anonymous use is refused.
+4. Add verified queries for the recurring questions whose logic people argue about, and have the analyst who owns each definition sign it.
+5. Write 30 to 50 questions your team really asks, with reference queries, into `eval/questions.json`. Keep some held out, and include follow-ups and vague questions.
+6. Run the eval, read the failures, extend the catalog, repeat.
 
 ## Project layout
 
 ```
 semantic/shop.yml   metrics, dimensions, joins, business rules and verified queries
+semantic/access.yml roles, users, row filters and hidden columns
 askdb/
   semantic.py       validates governed requests and compiles them to SQL
   verified.py       verified queries: loading, checked parameters, lookup of the closest ones
   agent.py          question + history -> verified query, governed request, SQL or a clarifying question -> check -> run -> repair -> summary
   guard.py          SQL safety check
+  access.py         per-user access rules, applied to every query below the agent
+  audit.py          hash-chained audit log and its verifier
   database.py       DuckDB and PostgreSQL backends behind one interface
   db.py             sample data, DuckDB connection and schema description
   llm.py            Anthropic, OpenAI and offline providers
@@ -237,7 +292,7 @@ app.py              Streamlit chat interface
 mcp_server.py       MCP server with verified, governed and guarded tools
 scripts/            build the DuckDB sample, load the sample into PostgreSQL
 eval/               question set, blind-run prompt and replies, live and replay graders
-tests/              unit, verified-query, PostgreSQL integration and adversarial tests
+tests/              unit, verified-query, access, audit, PostgreSQL integration and adversarial tests
 ```
 
 ## License

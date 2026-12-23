@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
+from .access import AccessDenied, Grant
+from .audit import AuditLog
 from .database import QueryError, as_database
 from .db import _safe_value
 from .guard import UnsafeSQL, check_sql
@@ -72,6 +75,9 @@ class Answer:
     options: list[str] = field(default_factory=list)
     attempts: int = 0
     error: str | None = None
+    executed_sql: str | None = None  # the query after the user's access rules were applied, when that changed it
+    user: str | None = None  # who asked, when the question was asked under an access grant
+    rejections: list[str] = field(default_factory=list)  # why earlier attempts at this question were refused
 
 
 @dataclass
@@ -219,6 +225,7 @@ def build_prompt(
     question: str,
     feedback: str = "",
     history: list[Turn] | None = None,
+    note: str = "",
 ) -> str:
     """The user message sent to the model for one question."""
     db = as_database(con)
@@ -229,6 +236,8 @@ def build_prompt(
     reference = model.reference_date(db)
     if reference:
         parts.append(f"Reference date: {reference} (treat this as today for relative periods).")
+    if note:
+        parts.append(note)
     if history:
         parts.append(history_text(history))
     reference = verified_reference(model, db.dialect, question, history)
@@ -246,13 +255,69 @@ def ask(
     timeout_s: float = 20.0,
     model: SemanticModel | None = None,
     history: list[Turn] | None = None,
+    grant: Grant | None = None,
+    audit: AuditLog | None = None,
+    origin: str = "app",
 ) -> Answer:
     """Answer one question. Retries once with the error if the first try fails.
 
     ``history`` holds earlier turns of the same conversation, oldest first.
+    ``grant`` limits the answer to what one user may see; its model replaces ``model``.
+    ``audit`` records the question and its outcome. An answer that cannot be logged is withheld.
     """
-    model = model or load_model()
+    started = time.monotonic()
+    answer = _answer(question, con, llm, max_rows, max_attempts, timeout_s, model, history, grant)
+    answer.user = grant.user if grant else None
+    if audit is not None:
+        if answer.clarification:
+            outcome = "asked"
+        else:
+            outcome = answer.source or ("declined" if not answer.answered and answer.error is None else "failed")
+        try:
+            audit.record(
+                user=answer.user,
+                role=grant.role if grant else None,
+                origin=origin,
+                database=as_database(con).label,
+                question=question,
+                outcome=outcome,
+                request=answer.request,
+                sql=answer.sql,
+                executed_sql=answer.executed_sql,
+                row_count=len(answer.rows),
+                attempts=answer.attempts,
+                rejections=answer.rejections + ([answer.error] if answer.error else []),
+                duration_ms=round(1000 * (time.monotonic() - started)),
+            )
+        except OSError as err:
+            return Answer(
+                question,
+                False,
+                "This answer was withheld because it could not be written to the audit log.",
+                error=str(err),
+                user=answer.user,
+            )
+    return answer
+
+
+def _answer(
+    question: str,
+    con: Any,
+    llm: LLM,
+    max_rows: int,
+    max_attempts: int,
+    timeout_s: float,
+    model: SemanticModel | None,
+    history: list[Turn] | None,
+    grant: Grant | None,
+) -> Answer:
     db = as_database(con)  # a Database, or a raw DuckDB connection
+    if grant is not None:
+        # From here on the database and the catalog are the user's view of them.
+        db, model = grant.secure(db), grant.model
+    model = model or load_model()
+    note = grant.prompt_note() if grant is not None else ""
+    rejections: list[str] = []
     allowed = db.table_names()
     system = system_prompt(db.label)
     just_asked = bool(history) and history[-1].kind == "clarify"
@@ -261,7 +326,9 @@ def ask(
     last_error: str | None = None
 
     for attempt in range(1, max_attempts + 1):
-        raw = llm.complete(system, build_prompt(db, model, question, feedback, history))
+        if last_error:
+            rejections.append(last_error)  # why the previous attempt was refused
+        raw = llm.complete(system, build_prompt(db, model, question, feedback, history, note))
         try:
             plan = parse_plan(raw)
         except ValueError as err:
@@ -276,7 +343,9 @@ def ask(
                 continue
             options = [str(o) for o in (plan.get("options") or []) if isinstance(o, (str, int, float))][:4]
             text = _one_line(plan["clarify"])
-            return Answer(question, False, text, clarification=text, options=options, attempts=attempt)
+            return Answer(
+                question, False, text, clarification=text, options=options, attempts=attempt, rejections=rejections
+            )
 
         request = plan.get("semantic")
         provenance = None
@@ -293,9 +362,11 @@ def ask(
             elif plan.get("sql"):
                 source, request = "sql", None
                 last_sql = str(plan["sql"])
+                if grant is not None and not grant.free_sql:
+                    raise AccessDenied("free-form SQL is not available to this user")
             else:
                 reason = plan.get("reason") or "This question can't be answered from the available data."
-                return Answer(question, False, str(reason), attempts=attempt)
+                return Answer(question, False, str(reason), attempts=attempt, rejections=rejections)
             # Verified and governed SQL is written in the model's dialect and translated; model SQL is already native.
             written_in = None if source == "sql" else model.dialect
             safe_sql = check_sql(last_sql, allowed, max_rows, dialect=db.dialect, read=written_in)
@@ -325,6 +396,7 @@ def ask(
             )
             continue
 
+        executed = getattr(db, "last_sql", None)
         display_rows = [tuple(tidy_value(v) for v in row) for row in rows]
         return Answer(
             question=question,
@@ -339,13 +411,19 @@ def ask(
             display_rows=display_rows,
             chart=_clean_chart(plan.get("chart"), columns),
             attempts=attempt,
+            executed_sql=executed if executed and executed != safe_sql else None,
+            rejections=rejections,
         )
 
+    limited = grant is not None and grant.restricted
     return Answer(
         question,
         False,
-        "I couldn't produce a working query for that question.",
+        "I couldn't answer that with the data this account can see."
+        if limited
+        else "I couldn't produce a working query for that question.",
         sql=last_sql,
         attempts=max_attempts,
         error=last_error,
+        rejections=rejections,
     )

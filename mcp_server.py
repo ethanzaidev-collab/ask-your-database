@@ -2,15 +2,22 @@
 
 Run with:  python mcp_server.py
 Set DATABASE_URL to use PostgreSQL; without it the bundled DuckDB sample is used.
+Set ASKDB_USER to the user the server acts for. The access policy decides what that user may
+see, and every query is written to the audit log. The model on the other end cannot change either.
 """
 
 from __future__ import annotations
+
+import os
+import time
 
 try:  # MCP Python SDK 2.x
     from mcp.server.mcpserver import MCPServer
 except ImportError:  # SDK 1.x used the name FastMCP for the same class
     from mcp.server.fastmcp import FastMCP as MCPServer
 
+from askdb.access import AccessDenied, load_policy
+from askdb.audit import open_audit
 from askdb.database import open_database
 from askdb.guard import UnsafeSQL, check_sql
 from askdb.semantic import SemanticError, load_model
@@ -20,17 +27,84 @@ mcp = MCPServer("ask-your-database")
 MAX_ROWS = 200
 
 
-def _run(sql: str, written_in: str | None = None) -> dict:
-    db = open_database()
+def _context():
+    """The database and catalog as the server's user may see them. Raises AccessDenied for an unknown user."""
+    database, model, policy = open_database(), load_model(), load_policy()
+    if policy is None:
+        return database, model, None
     try:
+        grant = policy.grant(os.environ.get("ASKDB_USER"), model, database)
+    except Exception:
+        database.close()
+        raise
+    return grant.secure(database), grant.model, grant
+
+
+def _record(tool: str, grant, started: float, result, label=None, sql=None, request=None):
+    """Write the call to the audit log. A call that cannot be logged returns an error instead of its result."""
+    error = result.get("error") if isinstance(result, dict) else None
+    if isinstance(result, str) and result.startswith("Access denied"):
+        error = result
+    outcome = "answered" if not error else "denied" if error.startswith("Access denied") else "failed"
+    try:
+        open_audit().record(
+            user=grant.user if grant else os.environ.get("ASKDB_USER"),
+            role=grant.role if grant else None,
+            origin=f"mcp:{tool}",
+            database=label,
+            outcome=outcome,
+            request=request,
+            sql=sql,
+            executed_sql=result.get("sql") if isinstance(result, dict) else None,
+            row_count=len(result.get("rows", [])) if isinstance(result, dict) else 0,
+            rejections=[error] if error else [],
+            duration_ms=round(1000 * (time.monotonic() - started)),
+        )
+    except OSError as err:
+        return {"error": f"Withheld: the call could not be written to the audit log ({err})"}
+    return result
+
+
+def _serve(tool: str, build, request: dict | None = None) -> dict:
+    """Run one data request for the server's user. ``build(model, grant)`` returns (sql, dialect it is written in).
+
+    Every call is logged, whatever its outcome: a refused request is as much a part of the record as an answer.
+    """
+    started = time.monotonic()
+    try:
+        db, model, grant = _context()
+    except AccessDenied as err:
+        return _record(tool, None, started, {"error": f"Access denied: {err}"}, request=request)
+    sql = None
+    try:
+        sql, written_in = build(model, grant)
         safe_sql = check_sql(sql, db.table_names(), MAX_ROWS, dialect=db.dialect, read=written_in)
         columns, raw_rows = db.run(safe_sql, MAX_ROWS)
         rows = [[str(v) if v is not None else None for v in row] for row in raw_rows]
-        return {"sql": safe_sql, "columns": columns, "rows": rows}
+        result = {"sql": getattr(db, "last_sql", None) or safe_sql, "columns": columns, "rows": rows}
+    except AccessDenied as err:
+        result = {"error": f"Access denied: {err}"}
+    except (SemanticError, VerifiedError) as err:
+        result = {"error": f"Request rejected: {err}"}
     except UnsafeSQL as err:
-        return {"error": f"Query rejected: {err}"}
+        result = {"error": f"Query rejected: {err}"}
     except Exception as err:  # Database errors go back to the client as text.
-        return {"error": f"Query failed: {err}"}
+        result = {"error": f"Query failed: {err}"}
+    finally:
+        db.close()
+    return _record(tool, grant, started, result, db.label, sql, request)
+
+
+def _describe(tool: str, render) -> str:
+    """Text for the server's user: the catalog, the verified queries or the schema. Only refusals are logged."""
+    started = time.monotonic()
+    try:
+        db, model, _ = _context()
+    except AccessDenied as err:
+        logged = _record(tool, None, started, f"Access denied: {err}")
+        return logged if isinstance(logged, str) else logged["error"]
+    try:
+        return render(db, model)
     finally:
         db.close()
 
@@ -38,7 +112,7 @@ def _run(sql: str, written_in: str | None = None) -> dict:
 @mcp.tool()
 def get_catalog() -> str:
     """The governed metrics and dimensions, plus the business rules. Read this first."""
-    return load_model().catalog_text()
+    return _describe("get_catalog", lambda db, model: model.catalog_text())
 
 
 @mcp.tool()
@@ -61,45 +135,45 @@ def query_metrics(
         "order_by": order_by or [],
         "limit": limit,
     }
-    model = load_model()
-    try:
-        sql = model.compile(request)
-    except SemanticError as err:
-        return {"error": f"Request rejected: {err}"}
-    return _run(sql, written_in=model.dialect)
+    return _serve("query_metrics", lambda model, grant: (model.compile(request), model.dialect), request)
 
 
 @mcp.tool()
 def list_verified_queries() -> str:
     """Queries an analyst has reviewed for specific recurring questions, with their parameters. Check these first."""
-    return load_model().verified.list_text()
+    return _describe("list_verified_queries", lambda db, model: model.verified.list_text())
 
 
 @mcp.tool()
 def run_verified_query(name: str, params: dict | None = None) -> dict:
     """Run a verified query unchanged. Use it when the question asks exactly what the query answers."""
-    model = load_model()
-    try:
-        query, sql = model.verified.render({"name": name, "params": params or {}})
-    except VerifiedError as err:
-        return {"error": f"Request rejected: {err}"}
-    return {**_run(sql, written_in=model.dialect), "verified": query.provenance}
+    request = {"name": name, "params": params or {}}
+    found = {}
+
+    def build(model, grant):
+        found["query"], sql = model.verified.render(request)
+        return sql, model.dialect
+
+    result = _serve("run_verified_query", build, request)
+    return result if "error" in result else {**result, "verified": found["query"].provenance}
 
 
 @mcp.tool()
 def get_schema() -> str:
     """Tables, columns and sample values. Needed only for run_query."""
-    db = open_database()
-    try:
-        return db.schema_text()
-    finally:
-        db.close()
+    return _describe("get_schema", lambda db, model: db.schema_text())
 
 
 @mcp.tool()
 def run_query(sql: str) -> dict:
     """Run one read-only SELECT, in the connected database's dialect, for questions the catalog cannot express."""
-    return _run(sql)
+
+    def build(model, grant):
+        if grant is not None and not grant.free_sql:
+            raise AccessDenied("free-form SQL is not available to this user")
+        return sql, None
+
+    return _serve("run_query", build)
 
 
 if __name__ == "__main__":

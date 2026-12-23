@@ -1,0 +1,33 @@
+# Access policy: who may see which tables, columns and rows.
+# It is enforced in code on every query (askdb/access.py), not by asking the model to behave.
+#
+# The users below are fictional. The demo app lets you switch between them to see the effect.
+# In production the user id comes from your sign-in system, never from the question or the model.
+version: 1
+
+# Used when no user id is given (for example the MCP server started without ASKDB_USER).
+# Remove this line to refuse anonymous use.
+default_user: ana@shop.example
+
+roles:
+  analyst:
+    description: Full read access to the exposed tables. May read the audit log.
+    audit_log: true
+
+  regional_manager:
+    description: Sees only customers in their own countries, and only those customers' orders.
+    # A filter on a table also limits every table that looks it up: here orders and order_items.
+    # {{countries}} is filled from the user's attributes and written in as a quoted list.
+    row_filters:
+      customers: "customers.country IN {{countries}}"
+
+  support_agent:
+    description: Looks up orders. Customer names, prices and discounts are hidden, and so is every metric built on them.
+    deny_columns: [customers.name, order_items.unit_price, order_items.discount, products.unit_price]
+    free_sql: false
+
+users:
+  ana@shop.example: {role: analyst}
+  maria@shop.example: {role: regional_manager, attributes: {countries: [Germany, France]}}
+  ken@shop.example: {role: regional_manager, attributes: {countries: [Japan, Singapore]}}
+  sam@shop.example: {role: support_agent}

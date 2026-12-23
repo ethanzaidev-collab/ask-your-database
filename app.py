@@ -5,9 +5,12 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from askdb.access import load_policy
 from askdb.agent import MAX_HISTORY_TURNS, Answer, ask, turn_from
+from askdb.audit import open_audit
 from askdb.database import open_database
 from askdb.llm import OfflineDemoLLM, get_llm
+from askdb.semantic import load_model
 
 SAMPLE_QUESTIONS = [
     "Show monthly revenue for 2025",
@@ -22,7 +25,13 @@ st.set_page_config(page_title="Ask Your Database", page_icon="📊", layout="cen
 
 @st.cache_resource
 def load_resources():
-    return open_database(), get_llm()
+    return open_database(), get_llm(), load_model(), load_policy(), open_audit()
+
+
+@st.cache_resource
+def grant_for(user: str):
+    database, _, model, policy, _ = load_resources()
+    return policy.grant(user, model, database)
 
 
 def styled(frame: pd.DataFrame):
@@ -71,19 +80,34 @@ def render(answer: Answer, index: int, live: bool) -> None:
             st.bar_chart(plot)
     st.dataframe(styled(frame), hide_index=True, width="stretch")
     with st.expander("SQL that was run"):
-        st.code(answer.sql, language="sql")
+        st.code(answer.executed_sql or answer.sql, language="sql")
+        if answer.executed_sql:
+            st.caption(f"The access rules for `{answer.user}` were added to this query before it ran.")
         if answer.attempts > 1:
             st.caption(f"Fixed automatically after {answer.attempts - 1} failed attempt(s).")
 
 
-database, llm = load_resources()
+database, llm, model, policy, audit = load_resources()
 st.session_state.setdefault("history", [])
 history: list[tuple[str, Answer]] = st.session_state.history
+grant = None
 
 st.title("Ask Your Database")
 st.caption("Plain-English questions, answered from a read-only database. Every answer shows its SQL.")
 
 with st.sidebar:
+    if policy:
+        users = policy.user_ids()
+        start = users.index(policy.default_user) if policy.default_user in users else 0
+        user = st.selectbox("Signed in as", users, index=start, help="Demo switcher. A real deployment takes the user from its sign-in system.")
+        if st.session_state.get("user") != user:
+            # Another user's answers must never carry over into this user's conversation.
+            st.session_state.user = user
+            history.clear()
+        grant = grant_for(user)
+        st.caption(f"Role: {grant.role}. {grant.description}")
+        for note in grant.notes:
+            st.caption(f"• {note}")
     st.subheader("Try a question")
     for sample in SAMPLE_QUESTIONS:
         if st.button(sample, width="stretch"):
@@ -94,6 +118,18 @@ with st.sidebar:
     st.caption("Follow-ups work: ask a question, then try \"and for 2024?\" or \"only the Web channel\".")
     if isinstance(llm, OfflineDemoLLM):
         st.info("Offline demo mode: only the sample questions work. Set an API key to ask anything.")
+
+if grant is not None and grant.audit_log and st.sidebar.checkbox("Show audit log"):
+    check = audit.verify()
+    status = f"{check['entries']} entries, chain intact" if check["ok"] else f"chain broken: {check['problem']}"
+    st.subheader("Audit log")
+    st.caption(f"Latest entries ({status}). Result rows are never stored.")
+    fields = ("at", "user", "role", "outcome", "row_count", "question")
+    st.dataframe(
+        pd.DataFrame([{key: entry.get(key) for key in fields} for entry in reversed(audit.read(15))], columns=fields),
+        hide_index=True,
+        width="stretch",
+    )
 
 for position, (past_question, past_answer) in enumerate(history):
     with st.chat_message("user"):
@@ -110,6 +146,6 @@ if question:
         st.markdown(question)
     with st.chat_message("assistant"), st.spinner("Working on it..."):
         earlier = [turn_from(answer) for _, answer in history][-MAX_HISTORY_TURNS:]
-        result = ask(question, database.session(), llm, history=earlier)
+        result = ask(question, database.session(), llm, model=model, history=earlier, grant=grant, audit=audit)
     history.append((question, result))
     st.rerun()

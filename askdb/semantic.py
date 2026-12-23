@@ -7,6 +7,7 @@ definition of "revenue" is the same for every question and every user.
 
 from __future__ import annotations
 
+import copy
 import os
 from collections import deque
 from dataclasses import dataclass
@@ -71,6 +72,7 @@ def _names(value: Any, label: str) -> list[str]:
 
 class SemanticModel:
     def __init__(self, data: dict[str, Any]) -> None:
+        self.data = data
         self.name = str(data.get("model", "model"))
         self.rules = [str(r) for r in data.get("rules", [])]
         self.reference_sql = data.get("reference_date")
@@ -98,6 +100,23 @@ class SemanticModel:
     @classmethod
     def from_file(cls, path: Path | str = DEFAULT_MODEL) -> SemanticModel:
         return cls(yaml.safe_load(Path(path).read_text()))
+
+    def restricted(
+        self,
+        metrics: set[str],
+        dimensions: set[str],
+        verified: set[str],
+        tables: set[str],
+        mentions: set[str] = frozenset(),
+    ) -> SemanticModel:
+        """A copy without the named metrics, dimensions, verified queries and tables, and without
+        business rules that mention one of ``mentions`` (hidden columns, written table.column)."""
+        data = copy.deepcopy(self.data)
+        data["rules"] = [r for r in data.get("rules", []) if not any(m in str(r) for m in mentions)]
+        for key, hidden in (("metrics", metrics), ("dimensions", dimensions), ("verified_queries", verified)):
+            data[key] = {name: item for name, item in (data.get(key) or {}).items() if name not in hidden}
+        data["joins"] = [j for j in data.get("joins", []) if j["from"] not in tables and j["to"] not in tables]
+        return SemanticModel(data)
 
     def _paths(self, base: str) -> dict[str, list[tuple[str, str]]]:
         """Join steps from ``base`` to every table reachable through many-to-one joins."""

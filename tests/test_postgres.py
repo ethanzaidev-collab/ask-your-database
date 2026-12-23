@@ -158,6 +158,75 @@ def test_every_verified_query_agrees_with_duckdb(pg, duck):
     assert checked == 3 * len(MODEL.verified) == 18
 
 
+def test_access_rules_give_the_same_view_on_postgres(pg, duck):
+    """The DuckDB side is checked against physically filtered data in test_access.py; PostgreSQL must agree with it."""
+    from run_eval import same_result
+
+    from askdb.access import load_policy
+
+    policy = load_policy()
+    checked = 0
+    for user in ("maria@shop.example", "ken@shop.example", "sam@shop.example"):
+        on_pg, on_duck = policy.grant(user, MODEL, pg), policy.grant(user, MODEL, duck)
+        assert set(on_pg.model.metrics) == set(on_duck.model.metrics) and on_pg.notes == on_duck.notes
+        assert on_pg.secure(pg).schema_text().splitlines()[0] == on_duck.secure(duck).schema_text().splitlines()[0]
+        requests = []
+        for metric in on_pg.model.metrics:
+            requests.append(on_pg.model.compile({"metrics": [metric]}))
+            for dimension in on_pg.model.dimensions_for(metric):
+                requests.append(
+                    on_pg.model.compile(
+                        {"metrics": [metric], "dimensions": [dimension], "order_by": [{"field": dimension, "dir": "asc"}], "limit": 200}
+                    )
+                )
+        for query in on_pg.model.verified.queries.values():
+            requests.append(query.render(query.example_params()))
+        for sql in requests:
+            ours = on_pg.secure(pg).run(check_sql(sql, TABLES, dialect="postgres", read=MODEL.dialect))[1]
+            theirs = on_duck.secure(duck.session()).run(check_sql(sql, TABLES))[1]
+            assert same_result(ours, theirs), (user, sql[:80])
+            checked += 1
+    assert checked == 2 * (107 + 6) + (59 + 3)
+
+
+def test_postgres_query_shapes_cannot_reach_hidden_rows_or_columns(pg):
+    from askdb.access import load_policy
+
+    policy = load_policy()
+    maria = policy.grant("maria@shop.example", MODEL, pg).secure(pg)
+    sam = policy.grant("sam@shop.example", MODEL, pg).secure(pg)
+    shapes = [
+        "SELECT * FROM customers",
+        "SELECT * FROM ONLY customers",
+        "TABLE customers",
+        "SELECT c FROM customers c",
+        "SELECT row_to_json(c) FROM customers c",
+        "SELECT to_jsonb(customers) FROM customers",
+        "SELECT (c).* FROM customers c",
+        "SELECT * FROM customers c1 CROSS JOIN LATERAL (SELECT * FROM customers c2 WHERE c2.customer_id = c1.customer_id) t",
+        "SELECT c.* FROM orders o LEFT JOIN customers c ON c.customer_id = o.customer_id",
+        "WITH x AS MATERIALIZED (SELECT * FROM customers) SELECT * FROM x",
+        "SELECT * FROM customers TABLESAMPLE BERNOULLI (100)",
+        'SELECT * FROM "customers"',
+        "SELECT * FROM public.customers",
+    ]
+    ran = 0
+    for sql in shapes:
+        for secured, forbidden in ((maria, ("United States", "Japan", "Brazil")), (sam, ("Customer 0",))):
+            try:
+                rows = secured.run(sql, 5000)[1]
+            except QueryError:
+                continue  # refused outright is as good as filtered
+            ran += 1
+            text = repr(rows)
+            assert rows and not any(word in text for word in forbidden), (sql, text[:120])
+    assert ran >= 16
+    for sql in ("SELECT name FROM customers", "SELECT c.name FROM customers c", "SELECT COUNT(*) FROM customers WHERE name < 'D'", "SELECT MAX(unit_price) FROM products"):
+        with pytest.raises(QueryError):
+            sam.run(sql)
+    assert maria.run("SELECT COUNT(*) FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.customer_id = o.customer_id)")[1] == [(0,)]
+
+
 def test_governed_and_verified_blind_replies_pass_on_postgres(pg, duck):
     """The model's saved governed and verified requests give reference-correct answers on PostgreSQL too."""
     from run_eval import load_cases, matches_reference
