@@ -82,7 +82,8 @@ class Answer:
     executed_sql: str | None = None  # the query after the user's access rules were applied, when that changed it
     user: str | None = None  # who asked, when the question was asked under an access grant
     rejections: list[str] = field(default_factory=list)  # why earlier attempts at this question were refused
-    tables_shown: list[str] = field(default_factory=list)  # on a large database: the tables whose columns the model saw
+    # On a database with a schema document: the tables whose columns the model saw. None on a small database.
+    tables_shown: list[str] | None = None
 
 
 @dataclass
@@ -419,7 +420,7 @@ def _answer(
                 options=options,
                 attempts=attempt,
                 rejections=rejections,
-                tables_shown=list(shown),
+                tables_shown=list(shown) if docs is not None else None,
             )
 
         request = plan.get("semantic")
@@ -442,7 +443,12 @@ def _answer(
             else:
                 reason = plan.get("reason") or "This question can't be answered from the available data."
                 return Answer(
-                    question, False, str(reason), attempts=attempt, rejections=rejections, tables_shown=list(shown)
+                    question,
+                    False,
+                    str(reason),
+                    attempts=attempt,
+                    rejections=rejections,
+                    tables_shown=list(shown) if docs is not None else None,
                 )
             # Verified and governed SQL is written in the model's dialect and translated; model SQL is already native.
             written_in = None if source == "sql" else model.dialect
@@ -490,7 +496,7 @@ def _answer(
             attempts=attempt,
             executed_sql=executed if executed and executed != safe_sql else None,
             rejections=rejections,
-            tables_shown=list(shown),
+            tables_shown=list(shown) if docs is not None else None,
         )
 
     limited = grant is not None and grant.restricted
@@ -504,5 +510,5 @@ def _answer(
         attempts=max_attempts,
         error=last_error,
         rejections=rejections,
-        tables_shown=list(shown),
+        tables_shown=list(shown) if docs is not None else None,
     )

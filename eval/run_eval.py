@@ -136,7 +136,7 @@ def case_history(case: dict, con, model=None) -> list[Turn]:
 
 def used_unseen_table(answer) -> str | None:
     """On a large database: a table the model's own SQL uses although it was never shown its columns."""
-    if answer.source != "sql" or not answer.tables_shown:
+    if answer.source != "sql" or answer.tables_shown is None:
         return None
     shown = {t.lower() for t in answer.tables_shown}
     for table in sqlglot.parse_one(answer.sql).find_all(exp.Table):

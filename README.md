@@ -21,6 +21,7 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 - **Keeps an audit trail.** Every question is logged with who asked, what ran and how many rows came back. The log is hash-chained, so an edited or deleted entry shows.
 - **Cannot damage the database.** Five independent layers, described below.
 - **Gives clean numbers.** Money and ratios are rounded for reading in code, while the exact database values are kept for checks.
+- **Scales past a toy schema.** On a 68-table database it lists every table by name, shows the columns of only the ten or so a question needs, and lets the model ask for more. Tested on Microsoft's AdventureWorks.
 - **Runs on DuckDB and PostgreSQL.** The semantic model is written once and translated to the connected database. Every metric returns the same numbers on both, and tests prove it.
 - **Works with other AI tools.** The same governed and guarded tools are exposed as an MCP server for Claude Desktop or an IDE agent.
 
@@ -153,9 +154,60 @@ What this does not do:
 - The hash chain shows edits and deletions inside the file. It cannot show a cut-off tail or a full rewrite unless the latest hash is also kept somewhere the writer cannot change.
 - Questions are stored as typed, so the log can hold personal data and needs its own retention rule. There is no rate limiting yet.
 
+## A larger database: AdventureWorks
+
+Four tables fit in any prompt. To see what happens on something closer to a real company database, the project also runs on AdventureWorks, Microsoft's sample OLTP database: 68 tables and 461 columns across Sales, Production, Purchasing, Person and HumanResources, with 759,239 rows.
+
+```bash
+python scripts/build_adventureworks.py     # downloads Microsoft's 17.5 MB script zip, builds data/adventureworks.duckdb
+export DUCKDB_PATH=data/adventureworks.duckdb SEMANTIC_MODEL=semantic/adventureworks.yml
+streamlit run app.py
+```
+
+**Loading it.** The build script downloads one file from Microsoft's own repository (MIT license, checked against a pinned SHA-256) and reads everything from it: table definitions, primary and foreign keys and Microsoft's column descriptions from `instawdb.sql`, and the rows from the CSV files, split the way SQL Server's `BULK INSERT` splits them. No third-party conversion is involved. Tests then check that all 68 primary keys are unique, all 90 foreign keys resolve, every computed column in the files matches its formula, and the well-known totals come out (31,465 orders, 109,846,381.40 in sales).
+
+**Finding the tables for a question** (`askdb/schema.py`). The full schema is about 55,000 characters. Each prompt instead carries one line per table, the columns of the tables this question most likely needs, and a note that the columns of any other table can be requested. On the 46 evaluation questions that is 17,500 characters on average, about a third of the full schema, with 10 to 11 tables shown.
+
+- Tables are ranked by plain word overlap between the question and table names, column names, Microsoft's descriptions and the values of short text columns ("Mountain Bikes" finds `ProductSubcategory`). There is no embedding model.
+- The governed catalog feeds the ranking: no column is called "revenue", but the metric of that name is built on the order tables, so the word finds them.
+- Tables that connect two picked tables through foreign keys are added, so a join path is never shown with a hole in it. "Sales by store" shows `Customer`, which the question never mentions.
+- If the model still needs a table it was not shown, it replies `{"tables": ["ProductVendor"]}` and gets one more look with those columns included.
+- A follow-up question is shown the tables of the answer it continues.
+
+**The semantic model** (`semantic/adventureworks.yml`) is deliberately small: 13 metrics and 20 dimensions for sales, purchasing, scrap and headcount. Everything else goes through the SQL fallback. Two things had to be added to the compiler for real data: optional lookups become `LEFT JOIN`s so that rows without a match are kept (209 of the 504 products have no category), and filters can test for empty values. A test groups every metric by every dimension and requires the groups to add up to the total, which catches both dropped and double-counted rows.
+
 ## Results
 
-Blind runs on 24 December 2026, using Claude, one attempt per question with no retry:
+Two databases, each with its own questions. Blind runs on 24 December 2026, using Claude, one attempt per question with no retry.
+
+### AdventureWorks, 68 tables
+
+| Tier | Dev | Test (held out) |
+|---|---|---|
+| Easy | 2/2 | 5/5 |
+| Medium | 4/4 | 9/9 |
+| Hard | 3/3 | 11/11 |
+| Should decline | 1/1 | 3/3 |
+| Follow-up | 1/1 | 2/2 |
+| Relative | | 2/2 |
+| Should ask | 1/1 | 2/2 |
+| **Total** | **12/12** | **34/34** |
+
+- **The dev run needed one fix.** The first run scored 11/12: "products in each category" came back with an extra row for products that have no category. A rule about empty groups was added to the semantic model and a fresh run scored 12/12. Both runs are saved (`eval/adventureworks_blind_run_dev_first_attempt.json`). The test run was then made once.
+- **Order of work.** The 46 questions and their reference queries were committed (`a9ee950`) before the table lookup, the semantic model or any prompt for this database existed. Everything used for the test run was frozen in `c4c4bfa`.
+- **Which path answered.** Of the 29 answerable test questions, 10 went through governed metrics and 19 through SQL the model wrote, covering all four business areas. Five of the SQL answers joined three or four tables, and one had to quote the reserved-word column `"Group"`.
+- **The lookup.** For 28 of the 29, every table of the reference query was among those shown. The 29th was answered from the governed catalog, which does not depend on the lookup. The model never needed to ask for another table.
+- **No guessing allowed.** The grader fails any answer whose SQL uses a table that request was not shown, even if the numbers are right.
+
+Read these with more care than the shop numbers:
+
+- AdventureWorks has been in tutorials for twenty years, so the model has certainly seen its schema before. A private database with names nobody has published would be harder.
+- The questions were written by the same author as the system, and 46 is a small set.
+- The lookup's settings were chosen on 10 development questions. It has not been tried on hundreds of tables.
+- To keep the prompt for a whole run readable, table details were printed once and each request named the tables it had been shown, instead of repeating them per request. The stand-in was told to use only those; the grader's check on used tables is what enforces it.
+- This database runs on DuckDB only. It has no access policy and no verified queries; those are shown on the shop database.
+
+### Shop, 4 tables
 
 | Tier | What it tests | Dev | Test (held out) |
 |---|---|---|---|
@@ -182,6 +234,7 @@ How the runs worked:
 Read these numbers with care:
 
 - A perfect score means this question set no longer separates good from better on a four-table schema. It does not mean the agent is always right. Real warehouses have hundreds of tables, cryptic column names and dirty data, and published results on realistic benchmarks are well below 100%.
+- A test pins a hash of both prompts, so any later change to what the model is told fails until the runs are redone. Nothing in the AdventureWorks work changed the shop prompt.
 - The questions and reference queries were written by the same author as the system.
 - 40 of the 48 test questions were also the held-out set for the previous version of the prompt, which scored 40/40 on them. A held-out set that is reused across versions is less blind each time. The 8 verified-tier test questions are new and were run once.
 - The verified tier measures whether the agent picks, parameterises or adapts a verified query correctly. For the 8 exact cases the SQL is supplied, so they say nothing about SQL writing.
@@ -246,9 +299,10 @@ Connect with a role that can only `SELECT` the tables you want exposed. The agen
 ```bash
 python eval/run_eval.py --split test          # live run, needs an API key
 python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no key needed
+python eval/replay_eval.py eval/adventureworks_blind_run_test.json --suite adventureworks
 ```
 
-`eval/questions.json` holds 81 cases in eight tiers, split into 33 for development and 48 held out for testing. Each answerable case has a hand-written reference query, and follow-up cases carry their earlier turns.
+`eval/adventureworks_questions.json` holds 46 cases for the 68-table database (12 development, 34 held out). `eval/questions.json` holds 81 cases in eight tiers for the shop database, split into 33 for development and 48 held out for testing. Each answerable case has a hand-written reference query, and follow-up cases carry their earlier turns.
 
 ## Tests
 
@@ -256,9 +310,11 @@ python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no
 python -m pytest -q
 ```
 
-309 tests: 292 run anywhere, and 17 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+332 tests: 298 run anywhere, 17 need the AdventureWorks database (one command builds it, and CI does), and 17 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
 
 `tests/test_verified.py` covers the verified queries: the plain-Python recount of each one, 14 kinds of bad parameter value (including SQL smuggled into a number or a date), 12 ways of defining a query badly, the lookup of the closest queries, and the agent and MCP paths.
+
+`tests/test_adventureworks.py` covers the large database: reading Microsoft's script, the integrity checks on the loaded data, the table lookup, asking for more tables, and the rule that SQL on a table that was not shown fails the grade.
 
 `tests/test_access.py` and `tests/test_audit.py` cover access control and the audit log: the comparison against physically filtered databases described above, 17 ways of writing a wrong policy, a question that claims to be the administrator, user attributes that try to inject SQL, and for the log every kind of damage (an edited line, an edit with a recomputed hash, deleted, reordered, repeated or cut lines), concurrent writers and a log that cannot be written.
 
@@ -278,11 +334,14 @@ python -m pytest -q
 ```
 semantic/shop.yml   metrics, dimensions, joins, business rules and verified queries
 semantic/access.yml roles, users, row filters and hidden columns
+semantic/adventureworks.yml          metrics and dimensions for the 68-table database
+semantic/adventureworks.schema.json  its tables, columns, keys and Microsoft's descriptions
 askdb/
   semantic.py       validates governed requests and compiles them to SQL
   verified.py       verified queries: loading, checked parameters, lookup of the closest ones
   agent.py          question + history -> verified query, governed request, SQL or a clarifying question -> check -> run -> repair -> summary
   guard.py          SQL safety check
+  schema.py         schema documents for a large database and the lookup of the tables a question needs
   access.py         per-user access rules, applied to every query below the agent
   audit.py          hash-chained audit log and its verifier
   database.py       DuckDB and PostgreSQL backends behind one interface
@@ -290,7 +349,7 @@ askdb/
   llm.py            Anthropic, OpenAI and offline providers
 app.py              Streamlit chat interface
 mcp_server.py       MCP server with verified, governed and guarded tools
-scripts/            build the DuckDB sample, load the sample into PostgreSQL
+scripts/            build the DuckDB sample, build AdventureWorks, load the sample into PostgreSQL
 eval/               question set, blind-run prompt and replies, live and replay graders
 tests/              unit, verified-query, access, audit, PostgreSQL integration and adversarial tests
 ```
