@@ -429,7 +429,7 @@ def _answer(
             return Answer(
                 question,
                 False,
-                "The language model could not be reached. Please try again.",
+                getattr(err, "user_message", None) or "The language model could not be reached. Please try again.",
                 attempts=attempt,
                 error=f"{type(err).__name__}: {_one_line(err)}",
                 rejections=rejections,

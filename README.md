@@ -295,13 +295,36 @@ Read these numbers with care:
 ```bash
 pip install -r requirements.txt
 python scripts/build_sample_db.py     # creates data/shop.duckdb
-cp .env.example .env                  # add an Anthropic or OpenAI key
+cp .env.example .env                  # add an Anthropic or OpenAI key, or sign in with ChatGPT (below)
 streamlit run app.py
 ```
 
 Use the "Signed in as" box in the sidebar to switch between the demo users and see the same question return different data. Set `ACCESS_POLICY` to use your own policy file, and `AUDIT_LOG` to move the log.
 
 No API key? The app still starts in **offline demo mode**, which answers the five sample questions in the sidebar with fixed requests. That mode is for trying the interface; it is not a model.
+
+### Use your ChatGPT plan instead of an API key
+
+```bash
+python -m askdb.chatgpt_plan login    # opens the browser; you sign in and approve there
+streamlit run app.py
+```
+
+This uses OpenAI's Sign in with ChatGPT for open-source apps. The first sign-in registers this installation as an agent of your ChatGPT account, which you name and approve in the browser, and asks whether it may use your plan for model requests. After that, every question counts against your plan's allowance instead of an API bill. There is no API key and no client secret; `status`, `models` and `logout` are the other commands.
+
+How it is built (`askdb/chatgpt_plan.py`):
+
+- **Only the documented route.** Authorization code with PKCE to a listener on `127.0.0.1`, then the public Responses API with a one-hour token. It does not call ChatGPT's private endpoints and does not borrow another tool's login.
+- **The identity is verified, not assumed.** The ID token's signature is checked against OpenAI's published keys, together with its issuer, audience, expiry and the nonce of this attempt. An answer for another attempt or another registration saves nothing.
+- **Credentials stay on your machine,** in `~/.config/ask-your-database/chatgpt.json`, readable by the owner only and written atomically. Refresh tokens are single-use, so renewals are serialised and the replacement is saved before anything else. Tokens never appear in errors or in the audit log.
+- **Only a completed reply counts.** A stream that fails or stops early is an error, not a partial answer. A used-up limit is reported in plain words with the link to ChatGPT's usage settings, and is not retried.
+
+What to know before relying on it:
+
+- It is for the person running the app, on their own machine or server, with their own ChatGPT account. OpenAI asks anyone who wants to offer plan usage in a paid or remotely hosted app to apply first. For a team deployment, use an API key.
+- OpenAI describes the feature as a preview, and whether an account may use it depends on its plan and workspace policy.
+- The accuracy figures below were measured with Claude through the API. No model reached through a ChatGPT plan has been evaluated.
+- Requests are made under your ChatGPT account, so that account's data controls apply to them, not an API organisation's.
 
 ### MCP server
 
@@ -358,7 +381,7 @@ python eval/replay_eval.py eval/adventureworks_blind_run_test.json --suite adven
 python -m pytest -q
 ```
 
-435 tests: 388 run anywhere, 20 need the AdventureWorks database (one command builds it, and CI does), and 27 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+469 tests: 422 run anywhere, 20 need the AdventureWorks database (one command builds it, and CI does), and 27 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
 
 `tests/test_verified.py` covers the verified queries: the plain-Python recount of each one, 14 kinds of bad parameter value (including SQL smuggled into a number or a date), 12 ways of defining a query badly, the lookup of the closest queries, and the agent and MCP paths.
 
@@ -366,7 +389,7 @@ python -m pytest -q
 
 `tests/test_access.py` and `tests/test_audit.py` cover access control and the audit log: the comparison against physically filtered databases described above, 17 ways of writing a wrong policy, a question that claims to be the administrator, user attributes that try to inject SQL, and for the log every kind of damage (an edited line, an edit with a recomputed hash, deleted, reordered, repeated or cut lines), concurrent writers and a log that cannot be written.
 
-`tests/test_hardening.py` holds the adversarial cases: 37 bypass attempts against the SQL check (quoted and schema-qualified function names, hidden subqueries, shadowed table names, stacked statements), a runaway recursive query that must be stopped by the time limit, more than 400 malformed model replies that must never crash the agent, concurrent sessions, and a checksum on the sample data so the saved runs cannot drift silently. `tests/test_fuzz.py` holds the generated tests described under "A second pass, by enumeration"; their PostgreSQL twins are in `tests/test_postgres.py`. CI also runs `ruff check`.
+`tests/test_hardening.py` holds the adversarial cases: 37 bypass attempts against the SQL check (quoted and schema-qualified function names, hidden subqueries, shadowed table names, stacked statements), a runaway recursive query that must be stopped by the time limit, more than 400 malformed model replies that must never crash the agent, concurrent sessions, and a checksum on the sample data so the saved runs cannot drift silently. `tests/test_chatgpt_plan.py` covers the ChatGPT sign-in against a stand-in for OpenAI's services built from their published contract: ten ways a sign-in can fail to check out (a reply for another attempt, a forged, expired or unsigned identity), token renewal under concurrency, and every way a streamed reply can end. `tests/test_fuzz.py` holds the generated tests described under "A second pass, by enumeration"; their PostgreSQL twins are in `tests/test_postgres.py`. CI also runs `ruff check`.
 
 ## Adapting it to a real database
 
@@ -396,6 +419,7 @@ askdb/
   database.py       DuckDB and PostgreSQL backends behind one interface
   db.py             sample data, DuckDB connection and schema description
   llm.py            Anthropic, OpenAI and offline providers
+  chatgpt_plan.py   Sign in with ChatGPT: answer on the user's own ChatGPT plan, no API key
 app.py              Streamlit chat interface
 mcp_server.py       MCP server with verified, governed and guarded tools
 scripts/            build the DuckDB sample, build AdventureWorks, load the sample into PostgreSQL

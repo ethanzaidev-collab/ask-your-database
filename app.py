@@ -11,6 +11,7 @@ import streamlit as st
 from askdb.access import load_policy
 from askdb.agent import MAX_HISTORY_TURNS, Answer, ask, turn_from
 from askdb.audit import open_audit
+from askdb.chatgpt_plan import USAGE_URL, ChatGPTPlanLLM
 from askdb.database import open_database
 from askdb.display import plain
 from askdb.limits import limiter_from_env
@@ -157,7 +158,12 @@ with st.sidebar:
     st.caption(f"Database: {database.label}")
     st.caption("Follow-ups work: ask a question, then try \"and for 2024?\" or \"only the Web channel\".")
     if isinstance(llm, OfflineDemoLLM):
-        st.info("Offline demo mode: only the sample questions work. Set an API key to ask anything.")
+        st.info(
+            "Offline demo mode: only the sample questions work. To ask anything, set an API key, "
+            "or use your ChatGPT plan: run `python -m askdb.chatgpt_plan login` and restart."
+        )
+    elif isinstance(llm, ChatGPTPlanLLM):
+        st.caption(f"Using ChatGPT plan · [Manage usage]({USAGE_URL})")
 
 if grant is not None and grant.audit_log and st.sidebar.checkbox("Show audit log"):
     check = audit.verify()

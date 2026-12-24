@@ -111,13 +111,13 @@ class OfflineDemoLLM:
             {
                 "sql": None,
                 "reason": "Offline demo mode only knows a few sample questions. "
-                "Set an API key to ask anything.",
+                "Set an API key or sign in with ChatGPT to ask anything.",
             }
         )
 
 
 def get_llm() -> LLM:
-    """Pick a provider from the environment; fall back to offline demo mode."""
+    """Pick a provider from the environment: an API key, else a ChatGPT sign-in, else offline demo mode."""
     try:
         from dotenv import load_dotenv
 
@@ -125,18 +125,24 @@ def get_llm() -> LLM:
     except ImportError:
         pass
 
+    from . import chatgpt_plan
+
     provider = os.environ.get("LLM_PROVIDER", "").lower()
     if not provider:
         if os.environ.get("ANTHROPIC_API_KEY"):
             provider = "anthropic"
         elif os.environ.get("OPENAI_API_KEY"):
             provider = "openai"
+        elif chatgpt_plan.signed_in():  # python -m askdb.chatgpt_plan login
+            provider = "chatgpt"
         else:
             provider = "offline"
     if provider == "anthropic":
         return AnthropicLLM()
     if provider == "openai":
         return OpenAILLM()
+    if provider == "chatgpt":
+        return chatgpt_plan.ChatGPTPlanLLM()
     if provider == "offline":
         return OfflineDemoLLM()
     raise RuntimeError(f"Unknown LLM_PROVIDER: {provider}")
