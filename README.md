@@ -6,6 +6,16 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 
 > Demo project by Ethan. It runs on a synthetic online-shop dataset (2,000 customers, 20,000 orders) that the repo generates itself, so there is no client data here.
 
+## Demo
+
+[![The app answering "Show monthly revenue for 2025" with a chart](docs/images/demo-governed-answer.jpg)](docs/demo.mp4)
+
+**[Watch the demo (1 min 47 s)](docs/demo.mp4).** It was recorded live against the sample database: seven questions typed into the app, answered by GPT-6.2 Sol through a ChatGPT plan. Nothing is staged. The only edit is that the seconds spent waiting for the model are cut short.
+
+| A verified query, naming its reviewer | One user's access rules, written into the SQL | The audit log |
+|---|---|---|
+| ![Verified answer](docs/images/demo-verified-query.jpg) | ![Access rules in the query](docs/images/demo-per-user-access.jpg) | ![Audit log](docs/images/demo-audit-log.jpg) |
+
 ## What it does
 
 - **Reuses verified queries.** Recurring questions with tricky logic (repeat customer rate, lapsed customers, revenue concentration) have SQL that an analyst reviewed once. The agent runs it unchanged, varies only type-checked parameters, and says who reviewed it.

@@ -113,7 +113,7 @@ def render(answer: Answer, index: int, live: bool) -> None:
             st.bar_chart(plot)
     st.dataframe(styled(frame), hide_index=True, width="stretch")
     with st.expander("SQL that was run"):
-        st.code(answer.executed_sql or answer.sql, language="sql")
+        st.code(answer.executed_sql or answer.sql, language="sql", wrap_lines=True)  # one long line is unreadable
         if answer.executed_sql:
             st.caption(f"The access rules for `{answer.user}` were added to this query before it ran.")
         if answer.attempts > 1:

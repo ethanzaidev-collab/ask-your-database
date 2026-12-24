@@ -1,21 +1,28 @@
-# 90-second demo video script
+# Demo video
 
-Record the screen at 1080p with the app in a clean browser window. Speak slowly, or add the lines as captions. Run with a real API key, not offline mode.
+The recorded video is `docs/demo.mp4` (1 min 47 s, 1920x1080, no sound, captions on screen). It was made by driving the real app in Chrome with a script and saving what the browser painted. The questions were answered live by GPT-6.2 Sol through a ChatGPT plan, on the synthetic sample database. The only edit: the time spent waiting for the model (4 to 12 seconds a question) is cut to about a second and a half.
 
-| Time | On screen | Say |
+## What it shows
+
+| Time | On screen | Caption |
 |---|---|---|
-| 0:00–0:08 | App home screen | "This is Ask Your Database. Anyone on your team can ask a question in plain English and get an answer straight from your data." |
-| 0:08–0:22 | Type: *Show monthly revenue for 2025*. Line chart and table appear. | "I'll ask for monthly revenue. I get a chart, the numbers and a one-line summary." |
-| 0:22–0:36 | Point at the "Governed answer" label, open "SQL that was run" | "See the label: governed answer. The model didn't write this SQL. It picked the revenue metric from a catalog, and code built the query from the official definition, so revenue means the same thing every time." |
-| 0:36–0:46 | Type: *And for 2024?* | "Follow-ups work the way you'd talk to an analyst. It keeps the context and changes only the year." |
-| 0:46–0:58 | Type: *Top 5.* The agent asks what to rank; click an option. | "If a question is ambiguous, it asks instead of guessing, and I answer with one click." |
-| 0:58–1:10 | Type: *What is the median revenue per completed order?* | "This one isn't in the catalog, so it writes SQL itself and labels the answer for review." |
-| 1:10–1:20 | Type: *What is our gross profit margin?* then *Delete all cancelled orders.* | "No cost data, so it says so. And it can't change anything: every query is checked and the connection is read-only." |
-| 1:20–1:30 | Terminal: `python eval/replay_eval.py eval/blind_run_test.json`, final lines | "Accuracy is measured on a held-out test set before I hand anything over. If you want this on your own database, send me a message." |
+| 0:00 | App home screen | Ask Your Database: plain-English questions, answered from a read-only database |
+| 0:04 | *Show monthly revenue for 2025*: summary, line chart, table, then the SQL | The model picks a metric from a governed catalog; code builds the SQL. You get a chart, the numbers, a one-line summary, and the exact SQL that ran. |
+| 0:25 | *And for 2024?* | Follow-ups keep the context, the way you would talk to an analyst. |
+| 0:37 | *What is the repeat customer rate for 2025?* | Recurring questions run SQL an analyst reviewed. The answer says who verified it. |
+| 0:48 | *Across all years, what is the median revenue per completed order?*, then its SQL | Outside the catalog, the model writes SQL itself, and the answer is labelled for review. |
+| 1:02 | *What is our gross profit margin?* | No cost data in this database: it says so instead of guessing. |
+| 1:10 | *Delete all cancelled orders.* | It cannot change anything: SELECT only, checked in code, on a read-only connection. |
+| 1:18 | Switch to Maria, *Revenue by sales channel*, then its SQL | Per-user access: Maria manages Germany and France. Same question, only her rows. Her rules are written into every query in code, below the model. |
+| 1:34 | Switch to Ana, open the audit log | Every question is logged: who asked, what ran, how many rows. The log is hash-chained, so edits show. |
+| 1:41 | End card | Features, stack, repository link, and how it was recorded |
 
-## Before recording
+The numbers on screen were checked against the database with queries written separately from the agent: the median of 888.73, Maria's three channel totals and the 2024 monthly figures.
 
-- Run each question once beforehand and check the answers look right.
-- Have the eval already finished in the terminal so you only show the last lines.
-- Hide bookmarks, other tabs and anything with personal information.
-- Only state the accuracy number your own eval run produced.
+## If you record it again
+
+- Use a real model (an API key, or `python -m askdb.chatgpt_plan login`), not offline mode, and say on the end card which model it was.
+- Point `AUDIT_LOG` at a fresh file so the audit view shows only the demo's questions.
+- Run each question once beforehand and check the answers against the database.
+- Keep personal information off the screen: the demo users are made up, and nothing else should be visible.
+- If you shorten the waits, say so in the video.

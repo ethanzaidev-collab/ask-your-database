@@ -28,6 +28,7 @@ AI Agent Development, Python, SQL, Data Analysis, Large Language Model, API Inte
 
 ## Attachments
 
-1. Cover image: screenshot of the monthly-revenue answer with the chart visible.
-2. Demo video (90 seconds, see `demo_video_script.md`).
-3. Link to the GitHub repository.
+1. Cover image: `docs/images/demo-governed-answer.jpg` (the monthly-revenue answer with its chart).
+2. Demo video: `docs/demo.mp4` (1 min 47 s, captions on screen, no sound). Upload the file, or put it on YouTube and paste the link.
+3. More images if the form allows: `demo-verified-query.jpg`, `demo-per-user-access.jpg`, `demo-audit-log.jpg` in `docs/images/`.
+4. Link to the GitHub repository.
