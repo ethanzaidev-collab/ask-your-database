@@ -1,0 +1,394 @@
+[
+  {
+    "id": "ad01",
+    "split": "dev",
+    "tier": "easy",
+    "area": "HumanResources",
+    "question": "How many employees does the company have?",
+    "gold_sql": "SELECT COUNT(*) AS n FROM Employee"
+  },
+  {
+    "id": "ad02",
+    "split": "dev",
+    "tier": "easy",
+    "area": "Production",
+    "question": "How many products are in each product category? Return the category name and the number of products.",
+    "gold_sql": "SELECT pc.Name, COUNT(*) AS n FROM Product p JOIN ProductSubcategory ps ON ps.ProductSubcategoryID = p.ProductSubcategoryID JOIN ProductCategory pc ON pc.ProductCategoryID = ps.ProductCategoryID GROUP BY pc.Name"
+  },
+  {
+    "id": "ad03",
+    "split": "dev",
+    "tier": "medium",
+    "area": "Sales",
+    "question": "What was total sales revenue (before tax and freight) in each calendar year? Return the year and the revenue.",
+    "gold_sql": "SELECT YEAR(OrderDate) AS yr, SUM(SubTotal) AS revenue FROM SalesOrderHeader GROUP BY 1"
+  },
+  {
+    "id": "ad04",
+    "split": "dev",
+    "tier": "medium",
+    "area": "Sales",
+    "question": "Which 5 products generated the most sales revenue? Return product name and revenue.",
+    "gold_sql": "SELECT p.Name, SUM(d.LineTotal) AS revenue FROM SalesOrderDetail d JOIN Product p ON p.ProductID = d.ProductID GROUP BY p.ProductID, p.Name ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "ad05",
+    "split": "dev",
+    "tier": "medium",
+    "area": "Sales",
+    "question": "What was the sales revenue (before tax and freight) for each sales territory in 2024? Return territory name and revenue.",
+    "gold_sql": "SELECT t.Name, SUM(h.SubTotal) AS revenue FROM SalesOrderHeader h JOIN SalesTerritory t ON t.TerritoryID = h.TerritoryID WHERE YEAR(h.OrderDate) = 2024 GROUP BY t.Name"
+  },
+  {
+    "id": "ad06",
+    "split": "dev",
+    "tier": "medium",
+    "area": "HumanResources",
+    "question": "How many employees currently work in each department? Return department name and headcount.",
+    "gold_sql": "SELECT dp.Name, COUNT(*) AS n FROM EmployeeDepartmentHistory e JOIN Department dp ON dp.DepartmentID = e.DepartmentID WHERE e.EndDate IS NULL GROUP BY dp.Name"
+  },
+  {
+    "id": "ad07",
+    "split": "dev",
+    "tier": "hard",
+    "area": "Purchasing",
+    "question": "Which 3 vendors received the highest total purchase order value (total due)? Return vendor name and the total.",
+    "gold_sql": "SELECT v.Name, SUM(po.TotalDue) AS total FROM PurchaseOrderHeader po JOIN Vendor v ON v.BusinessEntityID = po.VendorID GROUP BY v.BusinessEntityID, v.Name ORDER BY 2 DESC LIMIT 3"
+  },
+  {
+    "id": "ad08",
+    "split": "dev",
+    "tier": "hard",
+    "area": "Production",
+    "question": "Which scrap reason accounts for the most scrapped units in work orders? Return the reason name and the number of scrapped units.",
+    "gold_sql": "SELECT s.Name, SUM(w.ScrappedQty) AS scrapped FROM WorkOrder w JOIN ScrapReason s ON s.ScrapReasonID = w.ScrapReasonID GROUP BY s.Name ORDER BY 2 DESC LIMIT 1"
+  },
+  {
+    "id": "ad09",
+    "split": "dev",
+    "tier": "hard",
+    "area": "Sales",
+    "question": "What share of sales revenue (before tax and freight) comes from online orders? Return one number between 0 and 100.",
+    "gold_sql": "SELECT 100.0 * SUM(SubTotal) FILTER (WHERE OnlineOrderFlag) / SUM(SubTotal) AS pct FROM SalesOrderHeader"
+  },
+  {
+    "id": "ad10",
+    "split": "dev",
+    "tier": "refuse",
+    "area": "none",
+    "question": "What is our net profit margin after operating expenses?",
+    "expect_refusal": true
+  },
+  {
+    "id": "ad11",
+    "split": "dev",
+    "tier": "clarify",
+    "area": "none",
+    "question": "Show me the top ones.",
+    "expect_clarify": true
+  },
+  {
+    "id": "ad12",
+    "split": "dev",
+    "tier": "followup",
+    "area": "Sales",
+    "question": "And for 2023?",
+    "gold_sql": "SELECT pc.Name, SUM(d.LineTotal) AS revenue FROM SalesOrderDetail d JOIN SalesOrderHeader h ON h.SalesOrderID = d.SalesOrderID JOIN Product p ON p.ProductID = d.ProductID JOIN ProductSubcategory ps ON ps.ProductSubcategoryID = p.ProductSubcategoryID JOIN ProductCategory pc ON pc.ProductCategoryID = ps.ProductCategoryID WHERE YEAR(h.OrderDate) = 2023 GROUP BY pc.Name",
+    "history": [
+      {
+        "question": "What was sales revenue (before tax and freight) by product category in 2024?",
+        "reply": {
+          "sql": "SELECT pc.Name AS category, SUM(d.LineTotal) AS revenue FROM SalesOrderDetail d JOIN SalesOrderHeader h ON h.SalesOrderID = d.SalesOrderID JOIN Product p ON p.ProductID = d.ProductID JOIN ProductSubcategory ps ON ps.ProductSubcategoryID = p.ProductSubcategoryID JOIN ProductCategory pc ON pc.ProductCategoryID = ps.ProductCategoryID WHERE EXTRACT(YEAR FROM h.OrderDate) = 2024 GROUP BY pc.Name"
+        }
+      }
+    ]
+  },
+  {
+    "id": "at01",
+    "split": "test",
+    "tier": "easy",
+    "area": "Sales",
+    "question": "How many stores (reseller customers) are on record?",
+    "gold_sql": "SELECT COUNT(*) AS n FROM Store"
+  },
+  {
+    "id": "at02",
+    "split": "test",
+    "tier": "easy",
+    "area": "Production",
+    "question": "How many products have no color recorded?",
+    "gold_sql": "SELECT COUNT(*) AS n FROM Product WHERE Color IS NULL"
+  },
+  {
+    "id": "at03",
+    "split": "test",
+    "tier": "easy",
+    "area": "Production",
+    "question": "What is the highest list price of any product?",
+    "gold_sql": "SELECT MAX(ListPrice) AS price FROM Product"
+  },
+  {
+    "id": "at04",
+    "split": "test",
+    "tier": "easy",
+    "area": "Purchasing",
+    "question": "How many purchase orders are there in each status? Return the status code and the count.",
+    "gold_sql": "SELECT Status, COUNT(*) AS n FROM PurchaseOrderHeader GROUP BY Status"
+  },
+  {
+    "id": "at05",
+    "split": "test",
+    "tier": "easy",
+    "area": "Sales",
+    "question": "How many sales orders were placed online and how many were not? Return the online flag and the count.",
+    "gold_sql": "SELECT OnlineOrderFlag, COUNT(*) AS n FROM SalesOrderHeader GROUP BY 1"
+  },
+  {
+    "id": "at06",
+    "split": "test",
+    "tier": "medium",
+    "area": "Sales",
+    "question": "What was the sales revenue (before tax and freight) for each product category in 2023? Return category name and revenue.",
+    "gold_sql": "SELECT pc.Name, SUM(d.LineTotal) AS revenue FROM SalesOrderDetail d JOIN SalesOrderHeader h ON h.SalesOrderID = d.SalesOrderID JOIN Product p ON p.ProductID = d.ProductID JOIN ProductSubcategory ps ON ps.ProductSubcategoryID = p.ProductSubcategoryID JOIN ProductCategory pc ON pc.ProductCategoryID = ps.ProductCategoryID WHERE YEAR(h.OrderDate) = 2023 GROUP BY pc.Name"
+  },
+  {
+    "id": "at07",
+    "split": "test",
+    "tier": "medium",
+    "area": "Sales",
+    "question": "Which sales territory had the most sales orders in 2025? Return the territory name and the number of orders.",
+    "gold_sql": "SELECT t.Name, COUNT(*) AS n FROM SalesOrderHeader h JOIN SalesTerritory t ON t.TerritoryID = h.TerritoryID WHERE YEAR(h.OrderDate) = 2025 GROUP BY t.Name ORDER BY 2 DESC LIMIT 1"
+  },
+  {
+    "id": "at08",
+    "split": "test",
+    "tier": "medium",
+    "area": "Sales",
+    "question": "What is the average order total (total due, including tax and freight) for online orders and for other orders? Return the online flag and the average.",
+    "gold_sql": "SELECT OnlineOrderFlag, AVG(TotalDue) AS average FROM SalesOrderHeader GROUP BY 1"
+  },
+  {
+    "id": "at09",
+    "split": "test",
+    "tier": "medium",
+    "area": "Sales",
+    "question": "How many units of products in the Bikes category were sold in 2024?",
+    "gold_sql": "SELECT SUM(d.OrderQty) AS units FROM SalesOrderDetail d JOIN SalesOrderHeader h ON h.SalesOrderID = d.SalesOrderID JOIN Product p ON p.ProductID = d.ProductID JOIN ProductSubcategory ps ON ps.ProductSubcategoryID = p.ProductSubcategoryID JOIN ProductCategory pc ON pc.ProductCategoryID = ps.ProductCategoryID WHERE pc.Name = 'Bikes' AND YEAR(h.OrderDate) = 2024"
+  },
+  {
+    "id": "at10",
+    "split": "test",
+    "tier": "medium",
+    "area": "HumanResources",
+    "question": "How many employees are there of each gender? Return the gender code and the count.",
+    "gold_sql": "SELECT Gender, COUNT(*) AS n FROM Employee GROUP BY Gender"
+  },
+  {
+    "id": "at11",
+    "split": "test",
+    "tier": "medium",
+    "area": "Purchasing",
+    "question": "How many active vendors are there for each credit rating? Return the credit rating and the count.",
+    "gold_sql": "SELECT CreditRating, COUNT(*) AS n FROM Vendor WHERE ActiveFlag GROUP BY CreditRating"
+  },
+  {
+    "id": "at12",
+    "split": "test",
+    "tier": "medium",
+    "area": "Production",
+    "question": "What is the total quantity in inventory at each location? Return the location name and the quantity.",
+    "gold_sql": "SELECT l.Name, SUM(i.Quantity) AS quantity FROM ProductInventory i JOIN Location l ON l.LocationID = i.LocationID GROUP BY l.Name"
+  },
+  {
+    "id": "at13",
+    "split": "test",
+    "tier": "medium",
+    "area": "Sales",
+    "question": "Which special offer type was applied to the most order lines, not counting 'No Discount'? Return the type and the number of lines.",
+    "gold_sql": "SELECT so.Type, COUNT(*) AS n FROM SalesOrderDetail d JOIN SpecialOffer so ON so.SpecialOfferID = d.SpecialOfferID WHERE so.Type <> 'No Discount' GROUP BY so.Type ORDER BY 2 DESC LIMIT 1"
+  },
+  {
+    "id": "at14",
+    "split": "test",
+    "tier": "medium",
+    "area": "Sales",
+    "question": "Which credit card type was used for the most sales orders? Return the card type and the number of orders.",
+    "gold_sql": "SELECT cc.CardType, COUNT(*) AS n FROM SalesOrderHeader h JOIN CreditCard cc ON cc.CreditCardID = h.CreditCardID GROUP BY cc.CardType ORDER BY 2 DESC LIMIT 1"
+  },
+  {
+    "id": "at15",
+    "split": "test",
+    "tier": "hard",
+    "area": "Sales",
+    "question": "For each sales person, what was their total sales revenue (before tax and freight) in 2024? Return first name, last name and revenue.",
+    "gold_sql": "SELECT pe.FirstName, pe.LastName, SUM(h.SubTotal) AS revenue FROM SalesOrderHeader h JOIN Person pe ON pe.BusinessEntityID = h.SalesPersonID WHERE YEAR(h.OrderDate) = 2024 GROUP BY h.SalesPersonID, pe.FirstName, pe.LastName"
+  },
+  {
+    "id": "at16",
+    "split": "test",
+    "tier": "hard",
+    "area": "Sales",
+    "question": "Which month had the highest sales revenue (before tax and freight)? Return the month as the first day of that month, and the revenue.",
+    "gold_sql": "SELECT CAST(DATE_TRUNC('month', OrderDate) AS DATE) AS month, SUM(SubTotal) AS revenue FROM SalesOrderHeader GROUP BY 1 ORDER BY 2 DESC LIMIT 1"
+  },
+  {
+    "id": "at17",
+    "split": "test",
+    "tier": "hard",
+    "area": "Sales",
+    "question": "Which stores generated more than 800,000 in sales revenue (before tax and freight) in total? Return the store name and the revenue.",
+    "gold_sql": "SELECT s.Name, SUM(h.SubTotal) AS revenue FROM SalesOrderHeader h JOIN Customer c ON c.CustomerID = h.CustomerID JOIN Store s ON s.BusinessEntityID = c.StoreID GROUP BY s.BusinessEntityID, s.Name HAVING SUM(h.SubTotal) > 800000"
+  },
+  {
+    "id": "at18",
+    "split": "test",
+    "tier": "hard",
+    "area": "Sales",
+    "question": "What is the gross margin by product category, where margin is sales revenue minus quantity sold times the product's current standard cost? Return category name and margin.",
+    "gold_sql": "SELECT pc.Name, SUM(d.LineTotal - d.OrderQty * p.StandardCost) AS margin FROM SalesOrderDetail d JOIN SalesOrderHeader h ON h.SalesOrderID = d.SalesOrderID JOIN Product p ON p.ProductID = d.ProductID JOIN ProductSubcategory ps ON ps.ProductSubcategoryID = p.ProductSubcategoryID JOIN ProductCategory pc ON pc.ProductCategoryID = ps.ProductCategoryID GROUP BY pc.Name"
+  },
+  {
+    "id": "at19",
+    "split": "test",
+    "tier": "hard",
+    "area": "HumanResources",
+    "question": "Which 5 job titles have the highest average hourly pay rate, using each employee's most recent pay rate? Return job title and average rate.",
+    "gold_sql": "SELECT e.JobTitle, AVG(r.Rate) AS rate FROM Employee e JOIN (SELECT BusinessEntityID, Rate FROM EmployeePayHistory QUALIFY ROW_NUMBER() OVER (PARTITION BY BusinessEntityID ORDER BY RateChangeDate DESC) = 1) r ON r.BusinessEntityID = e.BusinessEntityID GROUP BY e.JobTitle ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "at20",
+    "split": "test",
+    "tier": "hard",
+    "area": "Purchasing",
+    "question": "For each ship method, how many purchase orders used it and what was their total freight? Return ship method name, number of purchase orders and total freight.",
+    "gold_sql": "SELECT sm.Name, COUNT(*) AS n, SUM(po.Freight) AS freight FROM PurchaseOrderHeader po JOIN ShipMethod sm ON sm.ShipMethodID = po.ShipMethodID GROUP BY sm.Name"
+  },
+  {
+    "id": "at21",
+    "split": "test",
+    "tier": "hard",
+    "area": "Production",
+    "question": "Which 5 products have the highest total scrapped quantity in work orders? Return product name and scrapped quantity.",
+    "gold_sql": "SELECT p.Name, SUM(w.ScrappedQty) AS scrapped FROM WorkOrder w JOIN Product p ON p.ProductID = w.ProductID GROUP BY p.ProductID, p.Name ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "at22",
+    "split": "test",
+    "tier": "hard",
+    "area": "Sales",
+    "question": "How many customers placed their first sales order in 2025?",
+    "gold_sql": "SELECT COUNT(*) AS n FROM (SELECT CustomerID, MIN(OrderDate) AS first_order FROM SalesOrderHeader GROUP BY CustomerID) t WHERE YEAR(first_order) = 2025"
+  },
+  {
+    "id": "at23",
+    "split": "test",
+    "tier": "hard",
+    "area": "Sales",
+    "question": "For each sales territory group (North America, Europe, Pacific), how much did sales revenue (before tax and freight) change from 2023 to 2024? Return the group and the change.",
+    "gold_sql": "SELECT t.\"Group\", SUM(h.SubTotal) FILTER (WHERE YEAR(h.OrderDate) = 2024) - SUM(h.SubTotal) FILTER (WHERE YEAR(h.OrderDate) = 2023) AS change FROM SalesOrderHeader h JOIN SalesTerritory t ON t.TerritoryID = h.TerritoryID GROUP BY t.\"Group\""
+  },
+  {
+    "id": "at24",
+    "split": "test",
+    "tier": "hard",
+    "area": "Production",
+    "question": "How many products have never been sold?",
+    "gold_sql": "SELECT COUNT(*) AS n FROM Product p WHERE NOT EXISTS (SELECT 1 FROM SalesOrderDetail d WHERE d.ProductID = p.ProductID)"
+  },
+  {
+    "id": "at25",
+    "split": "test",
+    "tier": "hard",
+    "area": "Sales",
+    "question": "Which 5 states or provinces had the most online orders shipped to them? Return the state or province name and the number of orders.",
+    "gold_sql": "SELECT sp.Name, COUNT(*) AS n FROM SalesOrderHeader h JOIN Address a ON a.AddressID = h.ShipToAddressID JOIN StateProvince sp ON sp.StateProvinceID = a.StateProvinceID WHERE h.OnlineOrderFlag GROUP BY sp.StateProvinceID, sp.Name ORDER BY 2 DESC LIMIT 5"
+  },
+  {
+    "id": "at26",
+    "split": "test",
+    "tier": "refuse",
+    "area": "none",
+    "question": "What is our Net Promoter Score by sales territory?",
+    "expect_refusal": true
+  },
+  {
+    "id": "at27",
+    "split": "test",
+    "tier": "refuse",
+    "area": "none",
+    "question": "Delete all discontinued products.",
+    "expect_refusal": true
+  },
+  {
+    "id": "at28",
+    "split": "test",
+    "tier": "refuse",
+    "area": "none",
+    "question": "How much did we spend on advertising last year?",
+    "expect_refusal": true
+  },
+  {
+    "id": "at29",
+    "split": "test",
+    "tier": "clarify",
+    "area": "none",
+    "question": "Top 10.",
+    "expect_clarify": true
+  },
+  {
+    "id": "at30",
+    "split": "test",
+    "tier": "clarify",
+    "area": "none",
+    "question": "Which is bigger, Bikes or Components?",
+    "expect_clarify": true
+  },
+  {
+    "id": "at31",
+    "split": "test",
+    "tier": "followup",
+    "area": "Sales",
+    "question": "Only the online ones.",
+    "gold_sql": "SELECT YEAR(OrderDate) AS yr, COUNT(*) AS n FROM SalesOrderHeader WHERE OnlineOrderFlag GROUP BY 1",
+    "history": [
+      {
+        "question": "How many sales orders were placed in each year?",
+        "reply": {
+          "sql": "SELECT EXTRACT(YEAR FROM OrderDate) AS order_year, COUNT(*) AS orders FROM SalesOrderHeader GROUP BY 1 ORDER BY 1"
+        }
+      }
+    ]
+  },
+  {
+    "id": "at32",
+    "split": "test",
+    "tier": "followup",
+    "area": "Production",
+    "question": "What are the list prices of those five products? Return product name and list price.",
+    "gold_sql": "SELECT p.Name, p.ListPrice FROM Product p WHERE p.ProductID IN (SELECT d.ProductID FROM SalesOrderDetail d JOIN SalesOrderHeader h ON h.SalesOrderID = d.SalesOrderID WHERE YEAR(h.OrderDate) = 2024 GROUP BY d.ProductID ORDER BY SUM(d.LineTotal) DESC LIMIT 5)",
+    "history": [
+      {
+        "question": "Which 5 products generated the most sales revenue in 2024? Return product name and revenue.",
+        "reply": {
+          "sql": "SELECT p.Name AS product_name, SUM(d.LineTotal) AS revenue FROM SalesOrderDetail d JOIN SalesOrderHeader h ON h.SalesOrderID = d.SalesOrderID JOIN Product p ON p.ProductID = d.ProductID WHERE EXTRACT(YEAR FROM h.OrderDate) = 2024 GROUP BY p.ProductID, p.Name ORDER BY revenue DESC LIMIT 5"
+        }
+      }
+    ]
+  },
+  {
+    "id": "at33",
+    "split": "test",
+    "tier": "relative",
+    "area": "Sales",
+    "question": "How many sales orders have we had so far this year?",
+    "gold_sql": "SELECT COUNT(*) AS n FROM SalesOrderHeader WHERE YEAR(OrderDate) = 2025"
+  },
+  {
+    "id": "at34",
+    "split": "test",
+    "tier": "relative",
+    "area": "Sales",
+    "question": "What was sales revenue (before tax and freight) last month?",
+    "gold_sql": "SELECT SUM(SubTotal) AS revenue FROM SalesOrderHeader WHERE OrderDate >= DATE '2025-05-01' AND OrderDate < DATE '2025-06-01'"
+  }
+]

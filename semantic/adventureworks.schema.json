@@ -1,0 +1,3949 @@
+{
+ "source": "https://github.com/microsoft/sql-server-samples/releases/download/adventureworks/AdventureWorks-oltp-install-script.zip",
+ "sha256": "58962e94ea386ef7cd3d8a08211bfd42a79d9b81bdd68fd4b6b0051de6c5bd42",
+ "license": "MIT, Copyright (c) Microsoft Corporation. Table and column descriptions are Microsoft's.",
+ "tables": {
+  "Address": {
+   "area": "Person",
+   "description": "Street address information for customers, employees, and vendors.",
+   "rows": 19614,
+   "primary_key": [
+    "AddressID"
+   ],
+   "columns": [
+    {
+     "name": "AddressID",
+     "type": "INTEGER",
+     "description": "Primary key for Address records."
+    },
+    {
+     "name": "AddressLine1",
+     "type": "VARCHAR",
+     "description": "First street address line."
+    },
+    {
+     "name": "AddressLine2",
+     "type": "VARCHAR",
+     "description": "Second street address line."
+    },
+    {
+     "name": "City",
+     "type": "VARCHAR",
+     "description": "Name of the city."
+    },
+    {
+     "name": "StateProvinceID",
+     "type": "INTEGER",
+     "description": "Unique identification number for the state or province. Foreign key to StateProvince table."
+    },
+    {
+     "name": "PostalCode",
+     "type": "VARCHAR",
+     "description": "Postal code for the street address."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "StateProvinceID"
+     ],
+     "references": "StateProvince",
+     "ref_columns": [
+      "StateProvinceID"
+     ]
+    }
+   ]
+  },
+  "AddressType": {
+   "area": "Person",
+   "description": "Types of addresses stored in the Address table.",
+   "rows": 6,
+   "primary_key": [
+    "AddressTypeID"
+   ],
+   "columns": [
+    {
+     "name": "AddressTypeID",
+     "type": "INTEGER",
+     "description": "Primary key for AddressType records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Address type description. For example, Billing, Home, or Shipping."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "BillOfMaterials": {
+   "area": "Production",
+   "description": "Items required to make bicycles and bicycle subassemblies. It identifies the heirarchical relationship between a parent product and its components.",
+   "rows": 2679,
+   "primary_key": [
+    "BillOfMaterialsID"
+   ],
+   "columns": [
+    {
+     "name": "BillOfMaterialsID",
+     "type": "INTEGER",
+     "description": "Primary key for BillOfMaterials records."
+    },
+    {
+     "name": "ProductAssemblyID",
+     "type": "INTEGER",
+     "description": "Parent product identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "ComponentID",
+     "type": "INTEGER",
+     "description": "Component identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "StartDate",
+     "type": "TIMESTAMP",
+     "description": "Date the component started being used in the assembly item."
+    },
+    {
+     "name": "EndDate",
+     "type": "TIMESTAMP",
+     "description": "Date the component stopped being used in the assembly item."
+    },
+    {
+     "name": "UnitMeasureCode",
+     "type": "VARCHAR",
+     "description": "Standard code identifying the unit of measure for the quantity."
+    },
+    {
+     "name": "BOMLevel",
+     "type": "SMALLINT",
+     "description": "Indicates the depth the component is from its parent (AssemblyID)."
+    },
+    {
+     "name": "PerAssemblyQty",
+     "type": "DECIMAL(8,2)",
+     "description": "Quantity of the component needed to create the assembly."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductAssemblyID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    },
+    {
+     "columns": [
+      "ComponentID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    },
+    {
+     "columns": [
+      "UnitMeasureCode"
+     ],
+     "references": "UnitMeasure",
+     "ref_columns": [
+      "UnitMeasureCode"
+     ]
+    }
+   ]
+  },
+  "BusinessEntity": {
+   "area": "Person",
+   "description": "Source of the ID that connects vendors, customers, and employees with address and contact information.",
+   "rows": 20777,
+   "primary_key": [
+    "BusinessEntityID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key for all customers, vendors, and employees."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "BusinessEntityAddress": {
+   "area": "Person",
+   "description": "Cross-reference table mapping customers, vendors, and employees to their addresses.",
+   "rows": 19614,
+   "primary_key": [
+    "BusinessEntityID",
+    "AddressID",
+    "AddressTypeID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to BusinessEntity.BusinessEntityID."
+    },
+    {
+     "name": "AddressID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to Address.AddressID."
+    },
+    {
+     "name": "AddressTypeID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to AddressType.AddressTypeID."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "AddressID"
+     ],
+     "references": "Address",
+     "ref_columns": [
+      "AddressID"
+     ]
+    },
+    {
+     "columns": [
+      "AddressTypeID"
+     ],
+     "references": "AddressType",
+     "ref_columns": [
+      "AddressTypeID"
+     ]
+    },
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "BusinessEntity",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "BusinessEntityContact": {
+   "area": "Person",
+   "description": "Cross-reference table mapping stores, vendors, and employees to people",
+   "rows": 909,
+   "primary_key": [
+    "BusinessEntityID",
+    "PersonID",
+    "ContactTypeID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to BusinessEntity.BusinessEntityID."
+    },
+    {
+     "name": "PersonID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to Person.BusinessEntityID."
+    },
+    {
+     "name": "ContactTypeID",
+     "type": "INTEGER",
+     "description": "Primary key.  Foreign key to ContactType.ContactTypeID."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "PersonID"
+     ],
+     "references": "Person",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "ContactTypeID"
+     ],
+     "references": "ContactType",
+     "ref_columns": [
+      "ContactTypeID"
+     ]
+    },
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "BusinessEntity",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "ContactType": {
+   "area": "Person",
+   "description": "Lookup table containing the types of business entity contacts.",
+   "rows": 20,
+   "primary_key": [
+    "ContactTypeID"
+   ],
+   "columns": [
+    {
+     "name": "ContactTypeID",
+     "type": "INTEGER",
+     "description": "Primary key for ContactType records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Contact type description."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "CountryRegionCurrency": {
+   "area": "Sales",
+   "description": "Cross-reference table mapping ISO currency codes to a country or region.",
+   "rows": 109,
+   "primary_key": [
+    "CountryRegionCode",
+    "CurrencyCode"
+   ],
+   "columns": [
+    {
+     "name": "CountryRegionCode",
+     "type": "VARCHAR",
+     "description": "ISO code for countries and regions. Foreign key to CountryRegion.CountryRegionCode."
+    },
+    {
+     "name": "CurrencyCode",
+     "type": "VARCHAR",
+     "description": "ISO standard currency code. Foreign key to Currency.CurrencyCode."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "CountryRegionCode"
+     ],
+     "references": "CountryRegion",
+     "ref_columns": [
+      "CountryRegionCode"
+     ]
+    },
+    {
+     "columns": [
+      "CurrencyCode"
+     ],
+     "references": "Currency",
+     "ref_columns": [
+      "CurrencyCode"
+     ]
+    }
+   ]
+  },
+  "CountryRegion": {
+   "area": "Person",
+   "description": "Lookup table containing the ISO standard codes for countries and regions.",
+   "rows": 238,
+   "primary_key": [
+    "CountryRegionCode"
+   ],
+   "columns": [
+    {
+     "name": "CountryRegionCode",
+     "type": "VARCHAR",
+     "description": "ISO standard code for countries and regions."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Country or region name."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "CreditCard": {
+   "area": "Sales",
+   "description": "Customer credit card information.",
+   "rows": 19118,
+   "primary_key": [
+    "CreditCardID"
+   ],
+   "columns": [
+    {
+     "name": "CreditCardID",
+     "type": "INTEGER",
+     "description": "Primary key for CreditCard records."
+    },
+    {
+     "name": "CardType",
+     "type": "VARCHAR",
+     "description": "Credit card name."
+    },
+    {
+     "name": "CardNumber",
+     "type": "VARCHAR",
+     "description": "Credit card number."
+    },
+    {
+     "name": "ExpMonth",
+     "type": "SMALLINT",
+     "description": "Credit card expiration month."
+    },
+    {
+     "name": "ExpYear",
+     "type": "SMALLINT",
+     "description": "Credit card expiration year."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "Culture": {
+   "area": "Production",
+   "description": "Lookup table containing the languages in which some AdventureWorks data is stored.",
+   "rows": 8,
+   "primary_key": [
+    "CultureID"
+   ],
+   "columns": [
+    {
+     "name": "CultureID",
+     "type": "VARCHAR",
+     "description": "Primary key for Culture records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Culture description."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "Currency": {
+   "area": "Sales",
+   "description": "Lookup table containing standard ISO currencies.",
+   "rows": 105,
+   "primary_key": [
+    "CurrencyCode"
+   ],
+   "columns": [
+    {
+     "name": "CurrencyCode",
+     "type": "VARCHAR",
+     "description": "The ISO code for the Currency."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Currency name."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "CurrencyRate": {
+   "area": "Sales",
+   "description": "Currency exchange rates.",
+   "rows": 13532,
+   "primary_key": [
+    "CurrencyRateID"
+   ],
+   "columns": [
+    {
+     "name": "CurrencyRateID",
+     "type": "INTEGER",
+     "description": "Primary key for CurrencyRate records."
+    },
+    {
+     "name": "CurrencyRateDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the exchange rate was obtained."
+    },
+    {
+     "name": "FromCurrencyCode",
+     "type": "VARCHAR",
+     "description": "Exchange rate was converted from this currency code."
+    },
+    {
+     "name": "ToCurrencyCode",
+     "type": "VARCHAR",
+     "description": "Exchange rate was converted to this currency code."
+    },
+    {
+     "name": "AverageRate",
+     "type": "DECIMAL(19,4)",
+     "description": "Average exchange rate for the day."
+    },
+    {
+     "name": "EndOfDayRate",
+     "type": "DECIMAL(19,4)",
+     "description": "Final exchange rate for the day."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "FromCurrencyCode"
+     ],
+     "references": "Currency",
+     "ref_columns": [
+      "CurrencyCode"
+     ]
+    },
+    {
+     "columns": [
+      "ToCurrencyCode"
+     ],
+     "references": "Currency",
+     "ref_columns": [
+      "CurrencyCode"
+     ]
+    }
+   ]
+  },
+  "Customer": {
+   "area": "Sales",
+   "description": "Current customer information. Also see the Person and Store tables.",
+   "rows": 19820,
+   "primary_key": [
+    "CustomerID"
+   ],
+   "columns": [
+    {
+     "name": "CustomerID",
+     "type": "INTEGER",
+     "description": "Primary key."
+    },
+    {
+     "name": "PersonID",
+     "type": "INTEGER",
+     "description": "Foreign key to Person.BusinessEntityID"
+    },
+    {
+     "name": "StoreID",
+     "type": "INTEGER",
+     "description": "Foreign key to Store.BusinessEntityID"
+    },
+    {
+     "name": "TerritoryID",
+     "type": "INTEGER",
+     "description": "ID of the territory in which the customer is located. Foreign key to SalesTerritory.SalesTerritoryID."
+    },
+    {
+     "name": "AccountNumber",
+     "type": "VARCHAR",
+     "description": "Unique number identifying the customer assigned by the accounting system."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "PersonID"
+     ],
+     "references": "Person",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "StoreID"
+     ],
+     "references": "Store",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "TerritoryID"
+     ],
+     "references": "SalesTerritory",
+     "ref_columns": [
+      "TerritoryID"
+     ]
+    }
+   ]
+  },
+  "Department": {
+   "area": "HumanResources",
+   "description": "Lookup table containing the departments within the Adventure Works Cycles company.",
+   "rows": 16,
+   "primary_key": [
+    "DepartmentID"
+   ],
+   "columns": [
+    {
+     "name": "DepartmentID",
+     "type": "SMALLINT",
+     "description": "Primary key for Department records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Name of the department."
+    },
+    {
+     "name": "GroupName",
+     "type": "VARCHAR",
+     "description": "Name of the group to which the department belongs."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "Document": {
+   "area": "Production",
+   "description": "Product maintenance documents.",
+   "rows": 12,
+   "primary_key": [
+    "DocumentNode"
+   ],
+   "columns": [
+    {
+     "name": "DocumentNode",
+     "type": "VARCHAR",
+     "description": "Primary key for Document records."
+    },
+    {
+     "name": "DocumentLevel",
+     "type": "SMALLINT",
+     "description": "Depth in the document hierarchy."
+    },
+    {
+     "name": "Title",
+     "type": "VARCHAR",
+     "description": "Title of the document."
+    },
+    {
+     "name": "Owner",
+     "type": "INTEGER",
+     "description": "Employee who controls the document.  Foreign key to Employee.BusinessEntityID"
+    },
+    {
+     "name": "FolderFlag",
+     "type": "BOOLEAN",
+     "description": "0 = This is a folder, 1 = This is a document."
+    },
+    {
+     "name": "FileName",
+     "type": "VARCHAR",
+     "description": "File name of the document"
+    },
+    {
+     "name": "FileExtension",
+     "type": "VARCHAR",
+     "description": "File extension indicating the document type. For example, .doc or .txt."
+    },
+    {
+     "name": "Revision",
+     "type": "VARCHAR",
+     "description": "Revision number of the document."
+    },
+    {
+     "name": "ChangeNumber",
+     "type": "INTEGER",
+     "description": "Engineering change approval number."
+    },
+    {
+     "name": "Status",
+     "type": "SMALLINT",
+     "description": "1 = Pending approval, 2 = Approved, 3 = Obsolete"
+    },
+    {
+     "name": "DocumentSummary",
+     "type": "VARCHAR",
+     "description": "Document abstract."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Required for FileStream."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "Owner"
+     ],
+     "references": "Employee",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "EmailAddress": {
+   "area": "Person",
+   "description": "Where to send a person email.",
+   "rows": 19972,
+   "primary_key": [
+    "BusinessEntityID",
+    "EmailAddressID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key. Person associated with this email address.  Foreign key to Person.BusinessEntityID"
+    },
+    {
+     "name": "EmailAddressID",
+     "type": "INTEGER",
+     "description": "Primary key. ID of this email address."
+    },
+    {
+     "name": "EmailAddress",
+     "type": "VARCHAR",
+     "description": "E-mail address for the person."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Person",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "Employee": {
+   "area": "HumanResources",
+   "description": "Employee information such as salary, department, and title.",
+   "rows": 290,
+   "primary_key": [
+    "BusinessEntityID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key for Employee records.  Foreign key to BusinessEntity.BusinessEntityID."
+    },
+    {
+     "name": "NationalIDNumber",
+     "type": "VARCHAR",
+     "description": "Unique national identification number such as a social security number."
+    },
+    {
+     "name": "LoginID",
+     "type": "VARCHAR",
+     "description": "Network login."
+    },
+    {
+     "name": "OrganizationNode",
+     "type": "VARCHAR",
+     "description": "Where the employee is located in corporate hierarchy."
+    },
+    {
+     "name": "OrganizationLevel",
+     "type": "SMALLINT",
+     "description": "The depth of the employee in the corporate hierarchy."
+    },
+    {
+     "name": "JobTitle",
+     "type": "VARCHAR",
+     "description": "Work title such as Buyer or Sales Representative."
+    },
+    {
+     "name": "BirthDate",
+     "type": "DATE",
+     "description": "Date of birth."
+    },
+    {
+     "name": "MaritalStatus",
+     "type": "VARCHAR",
+     "description": "M = Married, S = Single"
+    },
+    {
+     "name": "Gender",
+     "type": "VARCHAR",
+     "description": "M = Male, F = Female"
+    },
+    {
+     "name": "HireDate",
+     "type": "DATE",
+     "description": "Employee hired on this date."
+    },
+    {
+     "name": "SalariedFlag",
+     "type": "BOOLEAN",
+     "description": "Job classification. 0 = Hourly, not exempt from collective bargaining. 1 = Salaried, exempt from collective bargaining."
+    },
+    {
+     "name": "VacationHours",
+     "type": "SMALLINT",
+     "description": "Number of available vacation hours."
+    },
+    {
+     "name": "SickLeaveHours",
+     "type": "SMALLINT",
+     "description": "Number of available sick leave hours."
+    },
+    {
+     "name": "CurrentFlag",
+     "type": "BOOLEAN",
+     "description": "0 = Inactive, 1 = Active"
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Person",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "EmployeeDepartmentHistory": {
+   "area": "HumanResources",
+   "description": "Employee department transfers.",
+   "rows": 296,
+   "primary_key": [
+    "BusinessEntityID",
+    "StartDate",
+    "DepartmentID",
+    "ShiftID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Employee identification number. Foreign key to Employee.BusinessEntityID."
+    },
+    {
+     "name": "DepartmentID",
+     "type": "SMALLINT",
+     "description": "Department in which the employee worked including currently. Foreign key to Department.DepartmentID."
+    },
+    {
+     "name": "ShiftID",
+     "type": "SMALLINT",
+     "description": "Identifies which 8-hour shift the employee works. Foreign key to Shift.Shift.ID."
+    },
+    {
+     "name": "StartDate",
+     "type": "DATE",
+     "description": "Date the employee started work in the department."
+    },
+    {
+     "name": "EndDate",
+     "type": "DATE",
+     "description": "Date the employee left the department. NULL = Current department."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "DepartmentID"
+     ],
+     "references": "Department",
+     "ref_columns": [
+      "DepartmentID"
+     ]
+    },
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Employee",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "ShiftID"
+     ],
+     "references": "Shift",
+     "ref_columns": [
+      "ShiftID"
+     ]
+    }
+   ]
+  },
+  "EmployeePayHistory": {
+   "area": "HumanResources",
+   "description": "Employee pay history.",
+   "rows": 316,
+   "primary_key": [
+    "BusinessEntityID",
+    "RateChangeDate"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Employee identification number. Foreign key to Employee.BusinessEntityID."
+    },
+    {
+     "name": "RateChangeDate",
+     "type": "TIMESTAMP",
+     "description": "Date the change in pay is effective"
+    },
+    {
+     "name": "Rate",
+     "type": "DECIMAL(19,4)",
+     "description": "Salary hourly rate."
+    },
+    {
+     "name": "PayFrequency",
+     "type": "SMALLINT",
+     "description": "1 = Salary received monthly, 2 = Salary received biweekly"
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Employee",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "Illustration": {
+   "area": "Production",
+   "description": "Bicycle assembly diagrams.",
+   "rows": 5,
+   "primary_key": [
+    "IllustrationID"
+   ],
+   "columns": [
+    {
+     "name": "IllustrationID",
+     "type": "INTEGER",
+     "description": "Primary key for Illustration records."
+    },
+    {
+     "name": "Diagram",
+     "type": "VARCHAR",
+     "description": "Illustrations used in manufacturing instructions. Stored as XML."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "JobCandidate": {
+   "area": "HumanResources",
+   "description": "Résumés submitted to Human Resources by job applicants.",
+   "rows": 13,
+   "primary_key": [
+    "JobCandidateID"
+   ],
+   "columns": [
+    {
+     "name": "JobCandidateID",
+     "type": "INTEGER",
+     "description": "Primary key for JobCandidate records."
+    },
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Employee identification number if applicant was hired. Foreign key to Employee.BusinessEntityID."
+    },
+    {
+     "name": "Resume",
+     "type": "VARCHAR",
+     "description": "Résumé in XML format."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Employee",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "Location": {
+   "area": "Production",
+   "description": "Product inventory and manufacturing locations.",
+   "rows": 14,
+   "primary_key": [
+    "LocationID"
+   ],
+   "columns": [
+    {
+     "name": "LocationID",
+     "type": "SMALLINT",
+     "description": "Primary key for Location records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Location description."
+    },
+    {
+     "name": "CostRate",
+     "type": "DECIMAL(10,4)",
+     "description": "Standard hourly cost of the manufacturing location."
+    },
+    {
+     "name": "Availability",
+     "type": "DECIMAL(8,2)",
+     "description": "Work capacity (in hours) of the manufacturing location."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "Password": {
+   "area": "Person",
+   "description": "One way hashed authentication information",
+   "rows": 19972,
+   "primary_key": [
+    "BusinessEntityID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": ""
+    },
+    {
+     "name": "PasswordHash",
+     "type": "VARCHAR",
+     "description": "Password for the e-mail account."
+    },
+    {
+     "name": "PasswordSalt",
+     "type": "VARCHAR",
+     "description": "Random value concatenated with the password string before the password is hashed."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Person",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "Person": {
+   "area": "Person",
+   "description": "Human beings involved with AdventureWorks: employees, customer contacts, and vendor contacts.",
+   "rows": 19972,
+   "primary_key": [
+    "BusinessEntityID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key for Person records."
+    },
+    {
+     "name": "PersonType",
+     "type": "VARCHAR",
+     "description": "Primary type of person: SC = Store Contact, IN = Individual (retail) customer, SP = Sales person, EM = Employee (non-sales), VC = Vendor contact, GC = General contact"
+    },
+    {
+     "name": "NameStyle",
+     "type": "BOOLEAN",
+     "description": "0 = The data in FirstName and LastName are stored in western style (first name, last name) order.  1 = Eastern style (last name, first name) order."
+    },
+    {
+     "name": "Title",
+     "type": "VARCHAR",
+     "description": "A courtesy title. For example, Mr. or Ms."
+    },
+    {
+     "name": "FirstName",
+     "type": "VARCHAR",
+     "description": "First name of the person."
+    },
+    {
+     "name": "MiddleName",
+     "type": "VARCHAR",
+     "description": "Middle name or middle initial of the person."
+    },
+    {
+     "name": "LastName",
+     "type": "VARCHAR",
+     "description": "Last name of the person."
+    },
+    {
+     "name": "Suffix",
+     "type": "VARCHAR",
+     "description": "Surname suffix. For example, Sr. or Jr."
+    },
+    {
+     "name": "EmailPromotion",
+     "type": "INTEGER",
+     "description": "0 = Contact does not wish to receive e-mail promotions, 1 = Contact does wish to receive e-mail promotions from AdventureWorks, 2 = Contact does wish to receive e-mail promotions from AdventureWorks and selected partners."
+    },
+    {
+     "name": "AdditionalContactInfo",
+     "type": "VARCHAR",
+     "description": "Additional contact information about the person stored in xml format."
+    },
+    {
+     "name": "Demographics",
+     "type": "VARCHAR",
+     "description": "Personal information such as hobbies, and income collected from online shoppers. Used for sales analysis."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "BusinessEntity",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "PersonCreditCard": {
+   "area": "Sales",
+   "description": "Cross-reference table mapping people to their credit card information in the CreditCard table.",
+   "rows": 19118,
+   "primary_key": [
+    "BusinessEntityID",
+    "CreditCardID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Business entity identification number. Foreign key to Person.BusinessEntityID."
+    },
+    {
+     "name": "CreditCardID",
+     "type": "INTEGER",
+     "description": "Credit card identification number. Foreign key to CreditCard.CreditCardID."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Person",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "CreditCardID"
+     ],
+     "references": "CreditCard",
+     "ref_columns": [
+      "CreditCardID"
+     ]
+    }
+   ]
+  },
+  "PersonPhone": {
+   "area": "Person",
+   "description": "Telephone number and type of a person.",
+   "rows": 19972,
+   "primary_key": [
+    "BusinessEntityID",
+    "PhoneNumber",
+    "PhoneNumberTypeID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Business entity identification number. Foreign key to Person.BusinessEntityID."
+    },
+    {
+     "name": "PhoneNumber",
+     "type": "VARCHAR",
+     "description": "Telephone number identification number."
+    },
+    {
+     "name": "PhoneNumberTypeID",
+     "type": "INTEGER",
+     "description": "Kind of phone number. Foreign key to PhoneNumberType.PhoneNumberTypeID."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Person",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "PhoneNumberTypeID"
+     ],
+     "references": "PhoneNumberType",
+     "ref_columns": [
+      "PhoneNumberTypeID"
+     ]
+    }
+   ]
+  },
+  "PhoneNumberType": {
+   "area": "Person",
+   "description": "Type of phone number of a person.",
+   "rows": 3,
+   "primary_key": [
+    "PhoneNumberTypeID"
+   ],
+   "columns": [
+    {
+     "name": "PhoneNumberTypeID",
+     "type": "INTEGER",
+     "description": "Primary key for telephone number type records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Name of the telephone number type"
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "Product": {
+   "area": "Production",
+   "description": "Products sold or used in the manfacturing of sold products.",
+   "rows": 504,
+   "primary_key": [
+    "ProductID"
+   ],
+   "columns": [
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Primary key for Product records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Name of the product."
+    },
+    {
+     "name": "ProductNumber",
+     "type": "VARCHAR",
+     "description": "Unique product identification number."
+    },
+    {
+     "name": "MakeFlag",
+     "type": "BOOLEAN",
+     "description": "0 = Product is purchased, 1 = Product is manufactured in-house."
+    },
+    {
+     "name": "FinishedGoodsFlag",
+     "type": "BOOLEAN",
+     "description": "0 = Product is not a salable item. 1 = Product is salable."
+    },
+    {
+     "name": "Color",
+     "type": "VARCHAR",
+     "description": "Product color."
+    },
+    {
+     "name": "SafetyStockLevel",
+     "type": "SMALLINT",
+     "description": "Minimum inventory quantity."
+    },
+    {
+     "name": "ReorderPoint",
+     "type": "SMALLINT",
+     "description": "Inventory level that triggers a purchase order or work order."
+    },
+    {
+     "name": "StandardCost",
+     "type": "DECIMAL(19,4)",
+     "description": "Standard cost of the product."
+    },
+    {
+     "name": "ListPrice",
+     "type": "DECIMAL(19,4)",
+     "description": "Selling price."
+    },
+    {
+     "name": "Size",
+     "type": "VARCHAR",
+     "description": "Product size."
+    },
+    {
+     "name": "SizeUnitMeasureCode",
+     "type": "VARCHAR",
+     "description": "Unit of measure for Size column."
+    },
+    {
+     "name": "WeightUnitMeasureCode",
+     "type": "VARCHAR",
+     "description": "Unit of measure for Weight column."
+    },
+    {
+     "name": "Weight",
+     "type": "DECIMAL(8,2)",
+     "description": "Product weight."
+    },
+    {
+     "name": "DaysToManufacture",
+     "type": "INTEGER",
+     "description": "Number of days required to manufacture the product."
+    },
+    {
+     "name": "ProductLine",
+     "type": "VARCHAR",
+     "description": "R = Road, M = Mountain, T = Touring, S = Standard"
+    },
+    {
+     "name": "Class",
+     "type": "VARCHAR",
+     "description": "H = High, M = Medium, L = Low"
+    },
+    {
+     "name": "Style",
+     "type": "VARCHAR",
+     "description": "W = Womens, M = Mens, U = Universal"
+    },
+    {
+     "name": "ProductSubcategoryID",
+     "type": "INTEGER",
+     "description": "Product is a member of this product subcategory. Foreign key to ProductSubCategory.ProductSubCategoryID."
+    },
+    {
+     "name": "ProductModelID",
+     "type": "INTEGER",
+     "description": "Product is a member of this product model. Foreign key to ProductModel.ProductModelID."
+    },
+    {
+     "name": "SellStartDate",
+     "type": "TIMESTAMP",
+     "description": "Date the product was available for sale."
+    },
+    {
+     "name": "SellEndDate",
+     "type": "TIMESTAMP",
+     "description": "Date the product was no longer available for sale."
+    },
+    {
+     "name": "DiscontinuedDate",
+     "type": "TIMESTAMP",
+     "description": "Date the product was discontinued."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "SizeUnitMeasureCode"
+     ],
+     "references": "UnitMeasure",
+     "ref_columns": [
+      "UnitMeasureCode"
+     ]
+    },
+    {
+     "columns": [
+      "WeightUnitMeasureCode"
+     ],
+     "references": "UnitMeasure",
+     "ref_columns": [
+      "UnitMeasureCode"
+     ]
+    },
+    {
+     "columns": [
+      "ProductModelID"
+     ],
+     "references": "ProductModel",
+     "ref_columns": [
+      "ProductModelID"
+     ]
+    },
+    {
+     "columns": [
+      "ProductSubcategoryID"
+     ],
+     "references": "ProductSubcategory",
+     "ref_columns": [
+      "ProductSubcategoryID"
+     ]
+    }
+   ]
+  },
+  "ProductCategory": {
+   "area": "Production",
+   "description": "High-level product categorization.",
+   "rows": 4,
+   "primary_key": [
+    "ProductCategoryID"
+   ],
+   "columns": [
+    {
+     "name": "ProductCategoryID",
+     "type": "INTEGER",
+     "description": "Primary key for ProductCategory records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Category description."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "ProductCostHistory": {
+   "area": "Production",
+   "description": "Changes in the cost of a product over time.",
+   "rows": 395,
+   "primary_key": [
+    "ProductID",
+    "StartDate"
+   ],
+   "columns": [
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID"
+    },
+    {
+     "name": "StartDate",
+     "type": "TIMESTAMP",
+     "description": "Product cost start date."
+    },
+    {
+     "name": "EndDate",
+     "type": "TIMESTAMP",
+     "description": "Product cost end date."
+    },
+    {
+     "name": "StandardCost",
+     "type": "DECIMAL(19,4)",
+     "description": "Standard cost of the product."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    }
+   ]
+  },
+  "ProductDescription": {
+   "area": "Production",
+   "description": "Product descriptions in several languages.",
+   "rows": 762,
+   "primary_key": [
+    "ProductDescriptionID"
+   ],
+   "columns": [
+    {
+     "name": "ProductDescriptionID",
+     "type": "INTEGER",
+     "description": "Primary key for ProductDescription records."
+    },
+    {
+     "name": "Description",
+     "type": "VARCHAR",
+     "description": "Description of the product."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "ProductDocument": {
+   "area": "Production",
+   "description": "Cross-reference table mapping products to related product documents.",
+   "rows": 32,
+   "primary_key": [
+    "ProductID",
+    "DocumentNode"
+   ],
+   "columns": [
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "DocumentNode",
+     "type": "VARCHAR",
+     "description": "Document identification number. Foreign key to Document.DocumentNode."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    },
+    {
+     "columns": [
+      "DocumentNode"
+     ],
+     "references": "Document",
+     "ref_columns": [
+      "DocumentNode"
+     ]
+    }
+   ]
+  },
+  "ProductInventory": {
+   "area": "Production",
+   "description": "Product inventory information.",
+   "rows": 1069,
+   "primary_key": [
+    "ProductID",
+    "LocationID"
+   ],
+   "columns": [
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "LocationID",
+     "type": "SMALLINT",
+     "description": "Inventory location identification number. Foreign key to Location.LocationID."
+    },
+    {
+     "name": "Shelf",
+     "type": "VARCHAR",
+     "description": "Storage compartment within an inventory location."
+    },
+    {
+     "name": "Bin",
+     "type": "SMALLINT",
+     "description": "Storage container on a shelf in an inventory location."
+    },
+    {
+     "name": "Quantity",
+     "type": "SMALLINT",
+     "description": "Quantity of products in the inventory location."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "LocationID"
+     ],
+     "references": "Location",
+     "ref_columns": [
+      "LocationID"
+     ]
+    },
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    }
+   ]
+  },
+  "ProductListPriceHistory": {
+   "area": "Production",
+   "description": "Changes in the list price of a product over time.",
+   "rows": 395,
+   "primary_key": [
+    "ProductID",
+    "StartDate"
+   ],
+   "columns": [
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID"
+    },
+    {
+     "name": "StartDate",
+     "type": "TIMESTAMP",
+     "description": "List price start date."
+    },
+    {
+     "name": "EndDate",
+     "type": "TIMESTAMP",
+     "description": "List price end date"
+    },
+    {
+     "name": "ListPrice",
+     "type": "DECIMAL(19,4)",
+     "description": "Product list price."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    }
+   ]
+  },
+  "ProductModel": {
+   "area": "Production",
+   "description": "Product model classification.",
+   "rows": 128,
+   "primary_key": [
+    "ProductModelID"
+   ],
+   "columns": [
+    {
+     "name": "ProductModelID",
+     "type": "INTEGER",
+     "description": "Primary key for ProductModel records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Product model description."
+    },
+    {
+     "name": "CatalogDescription",
+     "type": "VARCHAR",
+     "description": "Detailed product catalog information in xml format."
+    },
+    {
+     "name": "Instructions",
+     "type": "VARCHAR",
+     "description": "Manufacturing instructions in xml format."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "ProductModelIllustration": {
+   "area": "Production",
+   "description": "Cross-reference table mapping product models and illustrations.",
+   "rows": 7,
+   "primary_key": [
+    "ProductModelID",
+    "IllustrationID"
+   ],
+   "columns": [
+    {
+     "name": "ProductModelID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to ProductModel.ProductModelID."
+    },
+    {
+     "name": "IllustrationID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to Illustration.IllustrationID."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductModelID"
+     ],
+     "references": "ProductModel",
+     "ref_columns": [
+      "ProductModelID"
+     ]
+    },
+    {
+     "columns": [
+      "IllustrationID"
+     ],
+     "references": "Illustration",
+     "ref_columns": [
+      "IllustrationID"
+     ]
+    }
+   ]
+  },
+  "ProductModelProductDescriptionCulture": {
+   "area": "Production",
+   "description": "Cross-reference table mapping product descriptions and the language the description is written in.",
+   "rows": 762,
+   "primary_key": [
+    "ProductModelID",
+    "ProductDescriptionID",
+    "CultureID"
+   ],
+   "columns": [
+    {
+     "name": "ProductModelID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to ProductModel.ProductModelID."
+    },
+    {
+     "name": "ProductDescriptionID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to ProductDescription.ProductDescriptionID."
+    },
+    {
+     "name": "CultureID",
+     "type": "VARCHAR",
+     "description": "Culture identification number. Foreign key to Culture.CultureID."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductDescriptionID"
+     ],
+     "references": "ProductDescription",
+     "ref_columns": [
+      "ProductDescriptionID"
+     ]
+    },
+    {
+     "columns": [
+      "CultureID"
+     ],
+     "references": "Culture",
+     "ref_columns": [
+      "CultureID"
+     ]
+    },
+    {
+     "columns": [
+      "ProductModelID"
+     ],
+     "references": "ProductModel",
+     "ref_columns": [
+      "ProductModelID"
+     ]
+    }
+   ]
+  },
+  "ProductPhoto": {
+   "area": "Production",
+   "description": "Product images.",
+   "rows": 101,
+   "primary_key": [
+    "ProductPhotoID"
+   ],
+   "columns": [
+    {
+     "name": "ProductPhotoID",
+     "type": "INTEGER",
+     "description": "Primary key for ProductPhoto records."
+    },
+    {
+     "name": "ThumbnailPhotoFileName",
+     "type": "VARCHAR",
+     "description": "Small image file name."
+    },
+    {
+     "name": "LargePhotoFileName",
+     "type": "VARCHAR",
+     "description": "Large image file name."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "ProductProductPhoto": {
+   "area": "Production",
+   "description": "Cross-reference table mapping products and product photos.",
+   "rows": 504,
+   "primary_key": [
+    "ProductID",
+    "ProductPhotoID"
+   ],
+   "columns": [
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "ProductPhotoID",
+     "type": "INTEGER",
+     "description": "Product photo identification number. Foreign key to ProductPhoto.ProductPhotoID."
+    },
+    {
+     "name": "Primary",
+     "type": "BOOLEAN",
+     "description": "0 = Photo is not the principal image. 1 = Photo is the principal image."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    },
+    {
+     "columns": [
+      "ProductPhotoID"
+     ],
+     "references": "ProductPhoto",
+     "ref_columns": [
+      "ProductPhotoID"
+     ]
+    }
+   ]
+  },
+  "ProductReview": {
+   "area": "Production",
+   "description": "Customer reviews of products they have purchased.",
+   "rows": 4,
+   "primary_key": [
+    "ProductReviewID"
+   ],
+   "columns": [
+    {
+     "name": "ProductReviewID",
+     "type": "INTEGER",
+     "description": "Primary key for ProductReview records."
+    },
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "ReviewerName",
+     "type": "VARCHAR",
+     "description": "Name of the reviewer."
+    },
+    {
+     "name": "ReviewDate",
+     "type": "TIMESTAMP",
+     "description": "Date review was submitted."
+    },
+    {
+     "name": "EmailAddress",
+     "type": "VARCHAR",
+     "description": "Reviewer's e-mail address."
+    },
+    {
+     "name": "Rating",
+     "type": "INTEGER",
+     "description": "Product rating given by the reviewer. Scale is 1 to 5 with 5 as the highest rating."
+    },
+    {
+     "name": "Comments",
+     "type": "VARCHAR",
+     "description": "Reviewer's comments"
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    }
+   ]
+  },
+  "ProductSubcategory": {
+   "area": "Production",
+   "description": "Product subcategories. See ProductCategory table.",
+   "rows": 37,
+   "primary_key": [
+    "ProductSubcategoryID"
+   ],
+   "columns": [
+    {
+     "name": "ProductSubcategoryID",
+     "type": "INTEGER",
+     "description": "Primary key for ProductSubcategory records."
+    },
+    {
+     "name": "ProductCategoryID",
+     "type": "INTEGER",
+     "description": "Product category identification number. Foreign key to ProductCategory.ProductCategoryID."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Subcategory description."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductCategoryID"
+     ],
+     "references": "ProductCategory",
+     "ref_columns": [
+      "ProductCategoryID"
+     ]
+    }
+   ]
+  },
+  "ProductVendor": {
+   "area": "Purchasing",
+   "description": "Cross-reference table mapping vendors with the products they supply.",
+   "rows": 460,
+   "primary_key": [
+    "ProductID",
+    "BusinessEntityID"
+   ],
+   "columns": [
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to Vendor.BusinessEntityID."
+    },
+    {
+     "name": "AverageLeadTime",
+     "type": "INTEGER",
+     "description": "The average span of time (in days) between placing an order with the vendor and receiving the purchased product."
+    },
+    {
+     "name": "StandardPrice",
+     "type": "DECIMAL(19,4)",
+     "description": "The vendor's usual selling price."
+    },
+    {
+     "name": "LastReceiptCost",
+     "type": "DECIMAL(19,4)",
+     "description": "The selling price when last purchased."
+    },
+    {
+     "name": "LastReceiptDate",
+     "type": "TIMESTAMP",
+     "description": "Date the product was last received by the vendor."
+    },
+    {
+     "name": "MinOrderQty",
+     "type": "INTEGER",
+     "description": "The maximum quantity that should be ordered."
+    },
+    {
+     "name": "MaxOrderQty",
+     "type": "INTEGER",
+     "description": "The minimum quantity that should be ordered."
+    },
+    {
+     "name": "OnOrderQty",
+     "type": "INTEGER",
+     "description": "The quantity currently on order."
+    },
+    {
+     "name": "UnitMeasureCode",
+     "type": "VARCHAR",
+     "description": "The product's unit of measure."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    },
+    {
+     "columns": [
+      "UnitMeasureCode"
+     ],
+     "references": "UnitMeasure",
+     "ref_columns": [
+      "UnitMeasureCode"
+     ]
+    },
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Vendor",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "PurchaseOrderDetail": {
+   "area": "Purchasing",
+   "description": "Individual products associated with a specific purchase order. See PurchaseOrderHeader.",
+   "rows": 8845,
+   "primary_key": [
+    "PurchaseOrderID",
+    "PurchaseOrderDetailID"
+   ],
+   "columns": [
+    {
+     "name": "PurchaseOrderID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to PurchaseOrderHeader.PurchaseOrderID."
+    },
+    {
+     "name": "PurchaseOrderDetailID",
+     "type": "INTEGER",
+     "description": "Primary key. One line number per purchased product."
+    },
+    {
+     "name": "DueDate",
+     "type": "TIMESTAMP",
+     "description": "Date the product is expected to be received."
+    },
+    {
+     "name": "OrderQty",
+     "type": "SMALLINT",
+     "description": "Quantity ordered."
+    },
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "UnitPrice",
+     "type": "DECIMAL(19,4)",
+     "description": "Vendor's selling price of a single product."
+    },
+    {
+     "name": "LineTotal",
+     "type": "DECIMAL(38,6)",
+     "description": "Per product subtotal. Computed as OrderQty * UnitPrice."
+    },
+    {
+     "name": "ReceivedQty",
+     "type": "DECIMAL(8,2)",
+     "description": "Quantity actually received from the vendor."
+    },
+    {
+     "name": "RejectedQty",
+     "type": "DECIMAL(8,2)",
+     "description": "Quantity rejected during inspection."
+    },
+    {
+     "name": "StockedQty",
+     "type": "DECIMAL(9,2)",
+     "description": "Quantity accepted into inventory. Computed as ReceivedQty - RejectedQty."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    },
+    {
+     "columns": [
+      "PurchaseOrderID"
+     ],
+     "references": "PurchaseOrderHeader",
+     "ref_columns": [
+      "PurchaseOrderID"
+     ]
+    }
+   ]
+  },
+  "PurchaseOrderHeader": {
+   "area": "Purchasing",
+   "description": "General purchase order information. See PurchaseOrderDetail.",
+   "rows": 4012,
+   "primary_key": [
+    "PurchaseOrderID"
+   ],
+   "columns": [
+    {
+     "name": "PurchaseOrderID",
+     "type": "INTEGER",
+     "description": "Primary key."
+    },
+    {
+     "name": "RevisionNumber",
+     "type": "SMALLINT",
+     "description": "Incremental number to track changes to the purchase order over time."
+    },
+    {
+     "name": "Status",
+     "type": "SMALLINT",
+     "description": "Order current status. 1 = Pending; 2 = Approved; 3 = Rejected; 4 = Complete"
+    },
+    {
+     "name": "EmployeeID",
+     "type": "INTEGER",
+     "description": "Employee who created the purchase order. Foreign key to Employee.BusinessEntityID."
+    },
+    {
+     "name": "VendorID",
+     "type": "INTEGER",
+     "description": "Vendor with whom the purchase order is placed. Foreign key to Vendor.BusinessEntityID."
+    },
+    {
+     "name": "ShipMethodID",
+     "type": "INTEGER",
+     "description": "Shipping method. Foreign key to ShipMethod.ShipMethodID."
+    },
+    {
+     "name": "OrderDate",
+     "type": "TIMESTAMP",
+     "description": "Purchase order creation date."
+    },
+    {
+     "name": "ShipDate",
+     "type": "TIMESTAMP",
+     "description": "Estimated shipment date from the vendor."
+    },
+    {
+     "name": "SubTotal",
+     "type": "DECIMAL(19,4)",
+     "description": "Purchase order subtotal. Computed as SUM(PurchaseOrderDetail.LineTotal)for the appropriate PurchaseOrderID."
+    },
+    {
+     "name": "TaxAmt",
+     "type": "DECIMAL(19,4)",
+     "description": "Tax amount."
+    },
+    {
+     "name": "Freight",
+     "type": "DECIMAL(19,4)",
+     "description": "Shipping cost."
+    },
+    {
+     "name": "TotalDue",
+     "type": "DECIMAL(19,4)",
+     "description": "Total due to vendor. Computed as Subtotal + TaxAmt + Freight."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "EmployeeID"
+     ],
+     "references": "Employee",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "VendorID"
+     ],
+     "references": "Vendor",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "ShipMethodID"
+     ],
+     "references": "ShipMethod",
+     "ref_columns": [
+      "ShipMethodID"
+     ]
+    }
+   ]
+  },
+  "SalesOrderDetail": {
+   "area": "Sales",
+   "description": "Individual products associated with a specific sales order. See SalesOrderHeader.",
+   "rows": 121317,
+   "primary_key": [
+    "SalesOrderID",
+    "SalesOrderDetailID"
+   ],
+   "columns": [
+    {
+     "name": "SalesOrderID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to SalesOrderHeader.SalesOrderID."
+    },
+    {
+     "name": "SalesOrderDetailID",
+     "type": "INTEGER",
+     "description": "Primary key. One incremental unique number per product sold."
+    },
+    {
+     "name": "CarrierTrackingNumber",
+     "type": "VARCHAR",
+     "description": "Shipment tracking number supplied by the shipper."
+    },
+    {
+     "name": "OrderQty",
+     "type": "SMALLINT",
+     "description": "Quantity ordered per product."
+    },
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product sold to customer. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "SpecialOfferID",
+     "type": "INTEGER",
+     "description": "Promotional code. Foreign key to SpecialOffer.SpecialOfferID."
+    },
+    {
+     "name": "UnitPrice",
+     "type": "DECIMAL(19,4)",
+     "description": "Selling price of a single product."
+    },
+    {
+     "name": "UnitPriceDiscount",
+     "type": "DECIMAL(19,4)",
+     "description": "Discount amount."
+    },
+    {
+     "name": "LineTotal",
+     "type": "DECIMAL(38,6)",
+     "description": "Per product subtotal. Computed as UnitPrice * (1 - UnitPriceDiscount) * OrderQty."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "SalesOrderID"
+     ],
+     "references": "SalesOrderHeader",
+     "ref_columns": [
+      "SalesOrderID"
+     ]
+    },
+    {
+     "columns": [
+      "SpecialOfferID",
+      "ProductID"
+     ],
+     "references": "SpecialOfferProduct",
+     "ref_columns": [
+      "SpecialOfferID",
+      "ProductID"
+     ]
+    }
+   ]
+  },
+  "SalesOrderHeader": {
+   "area": "Sales",
+   "description": "General sales order information.",
+   "rows": 31465,
+   "primary_key": [
+    "SalesOrderID"
+   ],
+   "columns": [
+    {
+     "name": "SalesOrderID",
+     "type": "INTEGER",
+     "description": "Primary key."
+    },
+    {
+     "name": "RevisionNumber",
+     "type": "SMALLINT",
+     "description": "Incremental number to track changes to the sales order over time."
+    },
+    {
+     "name": "OrderDate",
+     "type": "TIMESTAMP",
+     "description": "Dates the sales order was created."
+    },
+    {
+     "name": "DueDate",
+     "type": "TIMESTAMP",
+     "description": "Date the order is due to the customer."
+    },
+    {
+     "name": "ShipDate",
+     "type": "TIMESTAMP",
+     "description": "Date the order was shipped to the customer."
+    },
+    {
+     "name": "Status",
+     "type": "SMALLINT",
+     "description": "Order current status. 1 = In process; 2 = Approved; 3 = Backordered; 4 = Rejected; 5 = Shipped; 6 = Cancelled"
+    },
+    {
+     "name": "OnlineOrderFlag",
+     "type": "BOOLEAN",
+     "description": "0 = Order placed by sales person. 1 = Order placed online by customer."
+    },
+    {
+     "name": "SalesOrderNumber",
+     "type": "VARCHAR",
+     "description": "Unique sales order identification number."
+    },
+    {
+     "name": "PurchaseOrderNumber",
+     "type": "VARCHAR",
+     "description": "Customer purchase order number reference."
+    },
+    {
+     "name": "AccountNumber",
+     "type": "VARCHAR",
+     "description": "Financial accounting number reference."
+    },
+    {
+     "name": "CustomerID",
+     "type": "INTEGER",
+     "description": "Customer identification number. Foreign key to Customer.BusinessEntityID."
+    },
+    {
+     "name": "SalesPersonID",
+     "type": "INTEGER",
+     "description": "Sales person who created the sales order. Foreign key to SalesPerson.BusinessEntityID."
+    },
+    {
+     "name": "TerritoryID",
+     "type": "INTEGER",
+     "description": "Territory in which the sale was made. Foreign key to SalesTerritory.SalesTerritoryID."
+    },
+    {
+     "name": "BillToAddressID",
+     "type": "INTEGER",
+     "description": "Customer billing address. Foreign key to Address.AddressID."
+    },
+    {
+     "name": "ShipToAddressID",
+     "type": "INTEGER",
+     "description": "Customer shipping address. Foreign key to Address.AddressID."
+    },
+    {
+     "name": "ShipMethodID",
+     "type": "INTEGER",
+     "description": "Shipping method. Foreign key to ShipMethod.ShipMethodID."
+    },
+    {
+     "name": "CreditCardID",
+     "type": "INTEGER",
+     "description": "Credit card identification number. Foreign key to CreditCard.CreditCardID."
+    },
+    {
+     "name": "CreditCardApprovalCode",
+     "type": "VARCHAR",
+     "description": "Approval code provided by the credit card company."
+    },
+    {
+     "name": "CurrencyRateID",
+     "type": "INTEGER",
+     "description": "Currency exchange rate used. Foreign key to CurrencyRate.CurrencyRateID."
+    },
+    {
+     "name": "SubTotal",
+     "type": "DECIMAL(19,4)",
+     "description": "Sales subtotal. Computed as SUM(SalesOrderDetail.LineTotal)for the appropriate SalesOrderID."
+    },
+    {
+     "name": "TaxAmt",
+     "type": "DECIMAL(19,4)",
+     "description": "Tax amount."
+    },
+    {
+     "name": "Freight",
+     "type": "DECIMAL(19,4)",
+     "description": "Shipping cost."
+    },
+    {
+     "name": "TotalDue",
+     "type": "DECIMAL(19,4)",
+     "description": "Total due from customer. Computed as Subtotal + TaxAmt + Freight."
+    },
+    {
+     "name": "Comment",
+     "type": "VARCHAR",
+     "description": "Sales representative comments."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BillToAddressID"
+     ],
+     "references": "Address",
+     "ref_columns": [
+      "AddressID"
+     ]
+    },
+    {
+     "columns": [
+      "ShipToAddressID"
+     ],
+     "references": "Address",
+     "ref_columns": [
+      "AddressID"
+     ]
+    },
+    {
+     "columns": [
+      "CreditCardID"
+     ],
+     "references": "CreditCard",
+     "ref_columns": [
+      "CreditCardID"
+     ]
+    },
+    {
+     "columns": [
+      "CurrencyRateID"
+     ],
+     "references": "CurrencyRate",
+     "ref_columns": [
+      "CurrencyRateID"
+     ]
+    },
+    {
+     "columns": [
+      "CustomerID"
+     ],
+     "references": "Customer",
+     "ref_columns": [
+      "CustomerID"
+     ]
+    },
+    {
+     "columns": [
+      "SalesPersonID"
+     ],
+     "references": "SalesPerson",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "ShipMethodID"
+     ],
+     "references": "ShipMethod",
+     "ref_columns": [
+      "ShipMethodID"
+     ]
+    },
+    {
+     "columns": [
+      "TerritoryID"
+     ],
+     "references": "SalesTerritory",
+     "ref_columns": [
+      "TerritoryID"
+     ]
+    }
+   ]
+  },
+  "SalesOrderHeaderSalesReason": {
+   "area": "Sales",
+   "description": "Cross-reference table mapping sales orders to sales reason codes.",
+   "rows": 27647,
+   "primary_key": [
+    "SalesOrderID",
+    "SalesReasonID"
+   ],
+   "columns": [
+    {
+     "name": "SalesOrderID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to SalesOrderHeader.SalesOrderID."
+    },
+    {
+     "name": "SalesReasonID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to SalesReason.SalesReasonID."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "SalesReasonID"
+     ],
+     "references": "SalesReason",
+     "ref_columns": [
+      "SalesReasonID"
+     ]
+    },
+    {
+     "columns": [
+      "SalesOrderID"
+     ],
+     "references": "SalesOrderHeader",
+     "ref_columns": [
+      "SalesOrderID"
+     ]
+    }
+   ]
+  },
+  "SalesPerson": {
+   "area": "Sales",
+   "description": "Sales representative current information.",
+   "rows": 17,
+   "primary_key": [
+    "BusinessEntityID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key for SalesPerson records. Foreign key to Employee.BusinessEntityID"
+    },
+    {
+     "name": "TerritoryID",
+     "type": "INTEGER",
+     "description": "Territory currently assigned to. Foreign key to SalesTerritory.SalesTerritoryID."
+    },
+    {
+     "name": "SalesQuota",
+     "type": "DECIMAL(19,4)",
+     "description": "Projected yearly sales."
+    },
+    {
+     "name": "Bonus",
+     "type": "DECIMAL(19,4)",
+     "description": "Bonus due if quota is met."
+    },
+    {
+     "name": "CommissionPct",
+     "type": "DECIMAL(10,4)",
+     "description": "Commision percent received per sale."
+    },
+    {
+     "name": "SalesYTD",
+     "type": "DECIMAL(19,4)",
+     "description": "Sales total year to date."
+    },
+    {
+     "name": "SalesLastYear",
+     "type": "DECIMAL(19,4)",
+     "description": "Sales total of previous year."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "Employee",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "TerritoryID"
+     ],
+     "references": "SalesTerritory",
+     "ref_columns": [
+      "TerritoryID"
+     ]
+    }
+   ]
+  },
+  "SalesPersonQuotaHistory": {
+   "area": "Sales",
+   "description": "Sales performance tracking.",
+   "rows": 163,
+   "primary_key": [
+    "BusinessEntityID",
+    "QuotaDate"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Sales person identification number. Foreign key to SalesPerson.BusinessEntityID."
+    },
+    {
+     "name": "QuotaDate",
+     "type": "TIMESTAMP",
+     "description": "Sales quota date."
+    },
+    {
+     "name": "SalesQuota",
+     "type": "DECIMAL(19,4)",
+     "description": "Sales quota amount."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "SalesPerson",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "SalesReason": {
+   "area": "Sales",
+   "description": "Lookup table of customer purchase reasons.",
+   "rows": 10,
+   "primary_key": [
+    "SalesReasonID"
+   ],
+   "columns": [
+    {
+     "name": "SalesReasonID",
+     "type": "INTEGER",
+     "description": "Primary key for SalesReason records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Sales reason description."
+    },
+    {
+     "name": "ReasonType",
+     "type": "VARCHAR",
+     "description": "Category the sales reason belongs to."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "SalesTaxRate": {
+   "area": "Sales",
+   "description": "Tax rate lookup table.",
+   "rows": 29,
+   "primary_key": [
+    "SalesTaxRateID"
+   ],
+   "columns": [
+    {
+     "name": "SalesTaxRateID",
+     "type": "INTEGER",
+     "description": "Primary key for SalesTaxRate records."
+    },
+    {
+     "name": "StateProvinceID",
+     "type": "INTEGER",
+     "description": "State, province, or country/region the sales tax applies to."
+    },
+    {
+     "name": "TaxType",
+     "type": "SMALLINT",
+     "description": "1 = Tax applied to retail transactions, 2 = Tax applied to wholesale transactions, 3 = Tax applied to all sales (retail and wholesale) transactions."
+    },
+    {
+     "name": "TaxRate",
+     "type": "DECIMAL(10,4)",
+     "description": "Tax rate amount."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Tax rate description."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "StateProvinceID"
+     ],
+     "references": "StateProvince",
+     "ref_columns": [
+      "StateProvinceID"
+     ]
+    }
+   ]
+  },
+  "SalesTerritory": {
+   "area": "Sales",
+   "description": "Sales territory lookup table.",
+   "rows": 10,
+   "primary_key": [
+    "TerritoryID"
+   ],
+   "columns": [
+    {
+     "name": "TerritoryID",
+     "type": "INTEGER",
+     "description": "Primary key for SalesTerritory records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Sales territory description"
+    },
+    {
+     "name": "CountryRegionCode",
+     "type": "VARCHAR",
+     "description": "ISO standard country or region code. Foreign key to CountryRegion.CountryRegionCode."
+    },
+    {
+     "name": "Group",
+     "type": "VARCHAR",
+     "description": "Geographic area to which the sales territory belong."
+    },
+    {
+     "name": "SalesYTD",
+     "type": "DECIMAL(19,4)",
+     "description": "Sales in the territory year to date."
+    },
+    {
+     "name": "SalesLastYear",
+     "type": "DECIMAL(19,4)",
+     "description": "Sales in the territory the previous year."
+    },
+    {
+     "name": "CostYTD",
+     "type": "DECIMAL(19,4)",
+     "description": "Business costs in the territory year to date."
+    },
+    {
+     "name": "CostLastYear",
+     "type": "DECIMAL(19,4)",
+     "description": "Business costs in the territory the previous year."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "CountryRegionCode"
+     ],
+     "references": "CountryRegion",
+     "ref_columns": [
+      "CountryRegionCode"
+     ]
+    }
+   ]
+  },
+  "SalesTerritoryHistory": {
+   "area": "Sales",
+   "description": "Sales representative transfers to other sales territories.",
+   "rows": 17,
+   "primary_key": [
+    "BusinessEntityID",
+    "StartDate",
+    "TerritoryID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key. The sales rep.  Foreign key to SalesPerson.BusinessEntityID."
+    },
+    {
+     "name": "TerritoryID",
+     "type": "INTEGER",
+     "description": "Primary key. Territory identification number. Foreign key to SalesTerritory.SalesTerritoryID."
+    },
+    {
+     "name": "StartDate",
+     "type": "TIMESTAMP",
+     "description": "Primary key. Date the sales representive started work in the territory."
+    },
+    {
+     "name": "EndDate",
+     "type": "TIMESTAMP",
+     "description": "Date the sales representative left work in the territory."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "SalesPerson",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "TerritoryID"
+     ],
+     "references": "SalesTerritory",
+     "ref_columns": [
+      "TerritoryID"
+     ]
+    }
+   ]
+  },
+  "ScrapReason": {
+   "area": "Production",
+   "description": "Manufacturing failure reasons lookup table.",
+   "rows": 16,
+   "primary_key": [
+    "ScrapReasonID"
+   ],
+   "columns": [
+    {
+     "name": "ScrapReasonID",
+     "type": "SMALLINT",
+     "description": "Primary key for ScrapReason records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Failure description."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "Shift": {
+   "area": "HumanResources",
+   "description": "Work shift lookup table.",
+   "rows": 3,
+   "primary_key": [
+    "ShiftID"
+   ],
+   "columns": [
+    {
+     "name": "ShiftID",
+     "type": "SMALLINT",
+     "description": "Primary key for Shift records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Shift description."
+    },
+    {
+     "name": "StartTime",
+     "type": "TIME",
+     "description": "Shift start time."
+    },
+    {
+     "name": "EndTime",
+     "type": "TIME",
+     "description": "Shift end time."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "ShipMethod": {
+   "area": "Purchasing",
+   "description": "Shipping company lookup table.",
+   "rows": 5,
+   "primary_key": [
+    "ShipMethodID"
+   ],
+   "columns": [
+    {
+     "name": "ShipMethodID",
+     "type": "INTEGER",
+     "description": "Primary key for ShipMethod records."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Shipping company name."
+    },
+    {
+     "name": "ShipBase",
+     "type": "DECIMAL(19,4)",
+     "description": "Minimum shipping charge."
+    },
+    {
+     "name": "ShipRate",
+     "type": "DECIMAL(19,4)",
+     "description": "Shipping charge per pound."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "ShoppingCartItem": {
+   "area": "Sales",
+   "description": "Contains online customer orders until the order is submitted or cancelled.",
+   "rows": 3,
+   "primary_key": [
+    "ShoppingCartItemID"
+   ],
+   "columns": [
+    {
+     "name": "ShoppingCartItemID",
+     "type": "INTEGER",
+     "description": "Primary key for ShoppingCartItem records."
+    },
+    {
+     "name": "ShoppingCartID",
+     "type": "VARCHAR",
+     "description": "Shopping cart identification number."
+    },
+    {
+     "name": "Quantity",
+     "type": "INTEGER",
+     "description": "Product quantity ordered."
+    },
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product ordered. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "DateCreated",
+     "type": "TIMESTAMP",
+     "description": "Date the time the record was created."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    }
+   ]
+  },
+  "SpecialOffer": {
+   "area": "Sales",
+   "description": "Sale discounts lookup table.",
+   "rows": 16,
+   "primary_key": [
+    "SpecialOfferID"
+   ],
+   "columns": [
+    {
+     "name": "SpecialOfferID",
+     "type": "INTEGER",
+     "description": "Primary key for SpecialOffer records."
+    },
+    {
+     "name": "Description",
+     "type": "VARCHAR",
+     "description": "Discount description."
+    },
+    {
+     "name": "DiscountPct",
+     "type": "DECIMAL(10,4)",
+     "description": "Discount precentage."
+    },
+    {
+     "name": "Type",
+     "type": "VARCHAR",
+     "description": "Discount type category."
+    },
+    {
+     "name": "Category",
+     "type": "VARCHAR",
+     "description": "Group the discount applies to such as Reseller or Customer."
+    },
+    {
+     "name": "StartDate",
+     "type": "TIMESTAMP",
+     "description": "Discount start date."
+    },
+    {
+     "name": "EndDate",
+     "type": "TIMESTAMP",
+     "description": "Discount end date."
+    },
+    {
+     "name": "MinQty",
+     "type": "INTEGER",
+     "description": "Minimum discount percent allowed."
+    },
+    {
+     "name": "MaxQty",
+     "type": "INTEGER",
+     "description": "Maximum discount percent allowed."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "SpecialOfferProduct": {
+   "area": "Sales",
+   "description": "Cross-reference table mapping products to special offer discounts.",
+   "rows": 538,
+   "primary_key": [
+    "SpecialOfferID",
+    "ProductID"
+   ],
+   "columns": [
+    {
+     "name": "SpecialOfferID",
+     "type": "INTEGER",
+     "description": "Primary key for SpecialOfferProduct records."
+    },
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    },
+    {
+     "columns": [
+      "SpecialOfferID"
+     ],
+     "references": "SpecialOffer",
+     "ref_columns": [
+      "SpecialOfferID"
+     ]
+    }
+   ]
+  },
+  "StateProvince": {
+   "area": "Person",
+   "description": "State and province lookup table.",
+   "rows": 181,
+   "primary_key": [
+    "StateProvinceID"
+   ],
+   "columns": [
+    {
+     "name": "StateProvinceID",
+     "type": "INTEGER",
+     "description": "Primary key for StateProvince records."
+    },
+    {
+     "name": "StateProvinceCode",
+     "type": "VARCHAR",
+     "description": "ISO standard state or province code."
+    },
+    {
+     "name": "CountryRegionCode",
+     "type": "VARCHAR",
+     "description": "ISO standard country or region code. Foreign key to CountryRegion.CountryRegionCode."
+    },
+    {
+     "name": "IsOnlyStateProvinceFlag",
+     "type": "BOOLEAN",
+     "description": "0 = StateProvinceCode exists. 1 = StateProvinceCode unavailable, using CountryRegionCode."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "State or province description."
+    },
+    {
+     "name": "TerritoryID",
+     "type": "INTEGER",
+     "description": "ID of the territory in which the state or province is located. Foreign key to SalesTerritory.SalesTerritoryID."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "CountryRegionCode"
+     ],
+     "references": "CountryRegion",
+     "ref_columns": [
+      "CountryRegionCode"
+     ]
+    },
+    {
+     "columns": [
+      "TerritoryID"
+     ],
+     "references": "SalesTerritory",
+     "ref_columns": [
+      "TerritoryID"
+     ]
+    }
+   ]
+  },
+  "Store": {
+   "area": "Sales",
+   "description": "Customers (resellers) of Adventure Works products.",
+   "rows": 701,
+   "primary_key": [
+    "BusinessEntityID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key. Foreign key to Customer.BusinessEntityID."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Name of the store."
+    },
+    {
+     "name": "SalesPersonID",
+     "type": "INTEGER",
+     "description": "ID of the sales person assigned to the customer. Foreign key to SalesPerson.BusinessEntityID."
+    },
+    {
+     "name": "Demographics",
+     "type": "VARCHAR",
+     "description": "Demographic informationg about the store such as the number of employees, annual sales and store type."
+    },
+    {
+     "name": "rowguid",
+     "type": "VARCHAR",
+     "description": "ROWGUIDCOL number uniquely identifying the record. Used to support a merge replication sample."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "BusinessEntity",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    },
+    {
+     "columns": [
+      "SalesPersonID"
+     ],
+     "references": "SalesPerson",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "TransactionHistory": {
+   "area": "Production",
+   "description": "Record of each purchase order, sales order, or work order transaction year to date.",
+   "rows": 113443,
+   "primary_key": [
+    "TransactionID"
+   ],
+   "columns": [
+    {
+     "name": "TransactionID",
+     "type": "INTEGER",
+     "description": "Primary key for TransactionHistory records."
+    },
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "ReferenceOrderID",
+     "type": "INTEGER",
+     "description": "Purchase order, sales order, or work order identification number."
+    },
+    {
+     "name": "ReferenceOrderLineID",
+     "type": "INTEGER",
+     "description": "Line number associated with the purchase order, sales order, or work order."
+    },
+    {
+     "name": "TransactionDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time of the transaction."
+    },
+    {
+     "name": "TransactionType",
+     "type": "VARCHAR",
+     "description": "W = WorkOrder, S = SalesOrder, P = PurchaseOrder"
+    },
+    {
+     "name": "Quantity",
+     "type": "INTEGER",
+     "description": "Product quantity."
+    },
+    {
+     "name": "ActualCost",
+     "type": "DECIMAL(19,4)",
+     "description": "Product cost."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    }
+   ]
+  },
+  "TransactionHistoryArchive": {
+   "area": "Production",
+   "description": "Transactions for previous years.",
+   "rows": 89253,
+   "primary_key": [
+    "TransactionID"
+   ],
+   "columns": [
+    {
+     "name": "TransactionID",
+     "type": "INTEGER",
+     "description": "Primary key for TransactionHistoryArchive records."
+    },
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": "Product identification number. Foreign key to Product.ProductID."
+    },
+    {
+     "name": "ReferenceOrderID",
+     "type": "INTEGER",
+     "description": "Purchase order, sales order, or work order identification number."
+    },
+    {
+     "name": "ReferenceOrderLineID",
+     "type": "INTEGER",
+     "description": "Line number associated with the purchase order, sales order, or work order."
+    },
+    {
+     "name": "TransactionDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time of the transaction."
+    },
+    {
+     "name": "TransactionType",
+     "type": "VARCHAR",
+     "description": "W = Work Order, S = Sales Order, P = Purchase Order"
+    },
+    {
+     "name": "Quantity",
+     "type": "INTEGER",
+     "description": "Product quantity."
+    },
+    {
+     "name": "ActualCost",
+     "type": "DECIMAL(19,4)",
+     "description": "Product cost."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "UnitMeasure": {
+   "area": "Production",
+   "description": "Unit of measure lookup table.",
+   "rows": 38,
+   "primary_key": [
+    "UnitMeasureCode"
+   ],
+   "columns": [
+    {
+     "name": "UnitMeasureCode",
+     "type": "VARCHAR",
+     "description": "Primary key."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Unit of measure description."
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": "Date and time the record was last updated."
+    }
+   ],
+   "foreign_keys": []
+  },
+  "Vendor": {
+   "area": "Purchasing",
+   "description": "Companies from whom Adventure Works Cycles purchases parts or other goods.",
+   "rows": 104,
+   "primary_key": [
+    "BusinessEntityID"
+   ],
+   "columns": [
+    {
+     "name": "BusinessEntityID",
+     "type": "INTEGER",
+     "description": "Primary key for Vendor records.  Foreign key to BusinessEntity.BusinessEntityID"
+    },
+    {
+     "name": "AccountNumber",
+     "type": "VARCHAR",
+     "description": "Vendor account (identification) number."
+    },
+    {
+     "name": "Name",
+     "type": "VARCHAR",
+     "description": "Company name."
+    },
+    {
+     "name": "CreditRating",
+     "type": "SMALLINT",
+     "description": "1 = Superior, 2 = Excellent, 3 = Above average, 4 = Average, 5 = Below average"
+    },
+    {
+     "name": "PreferredVendorStatus",
+     "type": "BOOLEAN",
+     "description": "0 = Do not use if another vendor is available. 1 = Preferred over other vendors supplying the same product."
+    },
+    {
+     "name": "ActiveFlag",
+     "type": "BOOLEAN",
+     "description": "0 = Vendor no longer used. 1 = Vendor is actively used."
+    },
+    {
+     "name": "PurchasingWebServiceURL",
+     "type": "VARCHAR",
+     "description": ""
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "BusinessEntityID"
+     ],
+     "references": "BusinessEntity",
+     "ref_columns": [
+      "BusinessEntityID"
+     ]
+    }
+   ]
+  },
+  "WorkOrder": {
+   "area": "Production",
+   "description": "",
+   "rows": 72591,
+   "primary_key": [
+    "WorkOrderID"
+   ],
+   "columns": [
+    {
+     "name": "WorkOrderID",
+     "type": "INTEGER",
+     "description": ""
+    },
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": ""
+    },
+    {
+     "name": "OrderQty",
+     "type": "INTEGER",
+     "description": ""
+    },
+    {
+     "name": "StockedQty",
+     "type": "DECIMAL(9,2)",
+     "description": ""
+    },
+    {
+     "name": "ScrappedQty",
+     "type": "SMALLINT",
+     "description": ""
+    },
+    {
+     "name": "StartDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    },
+    {
+     "name": "EndDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    },
+    {
+     "name": "DueDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    },
+    {
+     "name": "ScrapReasonID",
+     "type": "SMALLINT",
+     "description": ""
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "ProductID"
+     ],
+     "references": "Product",
+     "ref_columns": [
+      "ProductID"
+     ]
+    },
+    {
+     "columns": [
+      "ScrapReasonID"
+     ],
+     "references": "ScrapReason",
+     "ref_columns": [
+      "ScrapReasonID"
+     ]
+    }
+   ]
+  },
+  "WorkOrderRouting": {
+   "area": "Production",
+   "description": "",
+   "rows": 67131,
+   "primary_key": [
+    "WorkOrderID",
+    "ProductID",
+    "OperationSequence"
+   ],
+   "columns": [
+    {
+     "name": "WorkOrderID",
+     "type": "INTEGER",
+     "description": ""
+    },
+    {
+     "name": "ProductID",
+     "type": "INTEGER",
+     "description": ""
+    },
+    {
+     "name": "OperationSequence",
+     "type": "SMALLINT",
+     "description": ""
+    },
+    {
+     "name": "LocationID",
+     "type": "SMALLINT",
+     "description": ""
+    },
+    {
+     "name": "ScheduledStartDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    },
+    {
+     "name": "ScheduledEndDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    },
+    {
+     "name": "ActualStartDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    },
+    {
+     "name": "ActualEndDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    },
+    {
+     "name": "ActualResourceHrs",
+     "type": "DECIMAL(9,4)",
+     "description": ""
+    },
+    {
+     "name": "PlannedCost",
+     "type": "DECIMAL(19,4)",
+     "description": ""
+    },
+    {
+     "name": "ActualCost",
+     "type": "DECIMAL(19,4)",
+     "description": ""
+    },
+    {
+     "name": "ModifiedDate",
+     "type": "TIMESTAMP",
+     "description": ""
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "LocationID"
+     ],
+     "references": "Location",
+     "ref_columns": [
+      "LocationID"
+     ]
+    },
+    {
+     "columns": [
+      "WorkOrderID"
+     ],
+     "references": "WorkOrder",
+     "ref_columns": [
+      "WorkOrderID"
+     ]
+    }
+   ]
+  }
+ }
+}
