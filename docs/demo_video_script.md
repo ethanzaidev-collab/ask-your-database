@@ -1,21 +1,23 @@
 # Demo video
 
-The recorded video is `docs/demo.mp4` (1 min 47 s, 1920x1080, no sound, captions on screen). It was made by driving the real app in Chrome with a script and saving what the browser painted. The questions were answered live by GPT-6.2 Sol through a ChatGPT plan, on the synthetic sample database. The only edit: the time spent waiting for the model (4 to 12 seconds a question) is cut to about a second and a half.
+The recorded video is `docs/demo.mp4` (1 min 47 s, 1920x1080, no sound, captions on screen). It was made by driving the real app in Chrome with a script and saving what the browser painted. The questions were answered live by GPT-6.2 Sol through a ChatGPT plan, on the synthetic sample database. The only edit: the time spent waiting for the model (2 to 10 seconds a question) is cut to about a second and a half.
 
 ## What it shows
+
+Times are approximate.
 
 | Time | On screen | Caption |
 |---|---|---|
 | 0:00 | App home screen | Ask Your Database: plain-English questions, answered from a read-only database |
-| 0:04 | *Show monthly revenue for 2025*: summary, line chart, table, then the SQL | The model picks a metric from a governed catalog; code builds the SQL. You get a chart, the numbers, a one-line summary, and the exact SQL that ran. |
-| 0:25 | *And for 2024?* | Follow-ups keep the context, the way you would talk to an analyst. |
-| 0:37 | *What is the repeat customer rate for 2025?* | Recurring questions run SQL an analyst reviewed. The answer says who verified it. |
-| 0:48 | *Across all years, what is the median revenue per completed order?*, then its SQL | Outside the catalog, the model writes SQL itself, and the answer is labelled for review. |
-| 1:02 | *What is our gross profit margin?* | No cost data in this database: it says so instead of guessing. |
-| 1:10 | *Delete all cancelled orders.* | It cannot change anything: SELECT only, checked in code, on a read-only connection. |
-| 1:18 | Switch to Maria, *Revenue by sales channel*, then its SQL | Per-user access: Maria manages Germany and France. Same question, only her rows. Her rules are written into every query in code, below the model. |
-| 1:34 | Switch to Ana, open the audit log | Every question is logged: who asked, what ran, how many rows. The log is hash-chained, so edits show. |
-| 1:41 | End card | Features, stack, repository link, and how it was recorded |
+| 0:03 | *Show monthly revenue for 2025*: summary, line chart, table, then the SQL | The model picks a metric from a governed catalog; code builds the SQL. You get a chart, the numbers, a one-line summary, and the exact SQL that ran. |
+| 0:20 | *And for 2024?* | Follow-ups keep the context, the way you would talk to an analyst. |
+| 0:30 | *What is the repeat customer rate for 2025?* | Recurring questions run SQL an analyst reviewed. The answer says who verified it. |
+| 0:40 | *Across all years, what is the median revenue per completed order?*, then its SQL | Outside the catalog, the model writes SQL itself, and the answer is labelled for review. |
+| 0:54 | *What is our gross profit margin?* | No cost data in this database: it says so instead of guessing. |
+| 1:03 | *Delete all cancelled orders.* | It cannot change anything: SELECT only, checked in code, on a read-only connection. |
+| 1:11 | Switch to Maria, *Revenue by sales channel*, then its SQL | Per-user access: Maria manages Germany and France. Same question, only her rows. Her rules are written into every query in code, below the model. |
+| 1:31 | Switch to Ana, open the audit log | Every question is logged: who asked, what ran, how many rows. The log is hash-chained, so edits show. |
+| 1:40 | End card | Features, stack, repository link, and how it was recorded |
 
 The numbers on screen were checked against the database with queries written separately from the agent: the median of 888.73, Maria's three channel totals and the 2024 monthly figures.
 
