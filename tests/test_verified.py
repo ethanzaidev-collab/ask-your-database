@@ -412,9 +412,11 @@ def test_ui_labels_a_verified_answer(monkeypatch):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "offline")
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
-    button = next(b for b in app.sidebar.button if b.label == "What is the repeat customer rate for 2025?")
+    button = next(b for b in app.button if b.label == "What is the repeat customer rate for 2025?")
     button.click().run()
     assert not app.exception
     captions = [c.value for c in app.caption]
     assert "Verified answer: this query was reviewed by Ethan Z. on 2026-12-24 and ran unchanged." in captions
-    assert list(app.dataframe[0].value.columns) == ["repeat_rate_pct", "repeat_customers", "buying_customers"]
+    # One row of figures is shown as figures, not as a one-line table.
+    assert [(m.label, m.value) for m in app.metric] == [("Repeat rate", "99.05%"), ("Repeat customers", "1,975"), ("Buying customers", "1,994")]
+    assert len(app.dataframe) == 0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import numbers
 import os
 import time
 
@@ -17,6 +18,7 @@ from .access import AccessDenied, Grant
 from .audit import AuditLog
 from .database import QueryError, as_database
 from .db import _safe_value
+from .display import figure_of
 from .guard import UnsafeSQL, check_sql
 from .limits import RateLimiter
 from .llm import LLM, SUMMARY_MARKER
@@ -56,8 +58,12 @@ Relative periods such as "last month", "this year" or "so far" are measured from
 
 SUMMARY_SYSTEM = f"""{SUMMARY_MARKER}
 You explain a query result to a business user in one or two plain sentences.
-State the answer with the key numbers. Use only the rows you are given.
-Do not mention SQL, tables or columns.
+Lead with the answer. The full table is shown beside your summary, so do not recite it:
+when there are more than a few rows, give the headline (the highest and lowest, or where
+it starts and ends) with at most four numbers.
+Quote numbers exactly as they appear in the rows. Do not calculate new ones: no totals,
+differences, averages or percentages of your own, because the rows are rounded for reading.
+Use only the rows you are given. Do not mention SQL, tables or columns.
 """
 
 MAX_HISTORY_TURNS = 6
@@ -173,13 +179,20 @@ def send_rows() -> bool:
     return os.environ.get("ASKDB_SEND_ROWS", "on").strip().lower() not in ("off", "0", "false", "no")
 
 
+def _shown(value: Any, column: str) -> str:
+    if isinstance(value, (numbers.Real, Decimal)) and not isinstance(value, bool):
+        return figure_of(value, column)
+    return _one_line(value, 120)
+
+
 def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple]) -> str:
     if not rows:
         return "The query ran, but no rows matched."
     if not send_rows():
         return f"Returned {len(rows)} row(s)."
     # Values come from the database, so they are untrusted and may be long: one line each, capped.
-    preview = "\n".join(str(tuple(_one_line(v, 120) for v in row)) for row in rows[:20])
+    # Numbers are written the way the table beside the summary shows them, so the two agree.
+    preview = "\n".join(" | ".join(_shown(value, column) for value, column in zip(row, columns, strict=False)) for row in rows[:20])
     prompt = (
         f"Question: {question}\n"
         f"Columns: {', '.join(columns)}\n"

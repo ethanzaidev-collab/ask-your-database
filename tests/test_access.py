@@ -508,7 +508,7 @@ def test_app_switching_user_filters_answers_clears_the_conversation_and_gates_th
     st.cache_resource.clear()  # earlier tests may have cached another audit log path
 
     def press(app, label):
-        next(b for b in app.sidebar.button if b.label == label).click().run()
+        next(b for b in app.button if b.label == label).click().run()
         assert not app.exception
         return app
 
@@ -543,7 +543,7 @@ def test_app_switching_user_filters_answers_clears_the_conversation_and_gates_th
     box = next(c for c in app.sidebar.checkbox if c.label == "Show audit log")
     box.check().run()
     assert not app.exception and any("chain intact" in c.value for c in app.caption)
-    log = app.dataframe[0].value
-    assert list(log.columns) == ["at", "user", "role", "outcome", "row_count", "question"]
-    assert list(log["user"][:3]) == [SAM, MARIA, ANA] and list(log["outcome"][:3]) == ["failed", "governed", "governed"]
+    log = next(h.proto.body for h in app.get("html") if h.proto.body.startswith("<table class='audit-log'>"))  # newest first
+    assert 0 < log.index(f">{SAM}<") < log.index(f">{MARIA}<") < log.index(f">{ANA}<")
+    assert [word for word in ("failed", "governed") if f"</i>{word}</td>" in log] == ["failed", "governed"]
     st.cache_resource.clear()

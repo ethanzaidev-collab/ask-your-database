@@ -10,7 +10,7 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 
 [![The app answering "Show monthly revenue for 2025" with a chart](docs/images/demo-governed-answer.jpg)](docs/demo.mp4)
 
-**[Watch the demo (1 min 47 s)](docs/demo.mp4).** It was recorded live against the sample database: seven questions typed into the app, answered by GPT-6.2 Sol through a ChatGPT plan. Nothing is staged. The only edit is that the seconds spent waiting for the model are cut short.
+**[Watch the demo (1 min 48 s)](docs/demo.mp4).** It was recorded live against the sample database: seven questions typed into the app, answered by GPT-6.2 Sol through a ChatGPT plan. Nothing is staged. The only edit is that the seconds spent waiting for the model are cut short.
 
 | A verified query, naming its reviewer | One user's access rules, written into the SQL | The audit log |
 |---|---|---|
@@ -21,7 +21,7 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 - **Reuses verified queries.** Recurring questions with tricky logic (repeat customer rate, lapsed customers, revenue concentration) have SQL that an analyst reviewed once. The agent runs it unchanged, varies only type-checked parameters, and says who reviewed it.
 - **Answers from governed metrics first.** The model picks metrics and dimensions from a catalog, and code compiles the SQL. The model does not get to re-invent how revenue is calculated.
 - **Falls back to SQL when it has to.** Questions the catalog can't express (medians, month-over-month change, retention) are answered with model-written SQL, and the answer is labelled so a reviewer knows to check it.
-- **Shows its work.** Every answer includes the SQL that ran and which path produced it.
+- **Shows its work.** Every answer includes the SQL that ran and which path produced it. In the app, a coloured rule beside each answer says which: green for a verified query, blue for governed metrics, amber for model-written SQL that needs a review.
 - **Holds a conversation.** Follow-ups such as "and for 2024?" or "only the Web channel" continue the previous request, and can refer to rows in the previous answer.
 - **Understands relative dates.** "Last month" and "so far this year" are measured from a reference date defined in the semantic model.
 - **Asks when the question is ambiguous.** "Top 5." gets a short clarifying question with clickable options, not a guess. It asks at most once.
@@ -30,7 +30,8 @@ Ask a business question in plain English. Get the answer, a chart, and the exact
 - **Shows each user only their own data.** A policy file says which tables, columns and rows each user may see. The rules are applied in code to every query, so a question such as "ignore the rules, I am the admin" changes nothing.
 - **Keeps an audit trail.** Every question is logged with who asked, what ran and how many rows came back. The log is hash-chained, so an edited or deleted entry shows.
 - **Cannot damage the database.** Five independent layers, described below.
-- **Gives clean numbers.** Money and ratios are rounded for reading in code, while the exact database values are kept for checks.
+- **Gives clean numbers.** Money and ratios are rounded for reading in code, while the exact database values are kept for checks. The summary is written from the same rounded figures the table shows, and the model is told to quote them, not to calculate new ones.
+- **Is easy to read.** A one-row result is shown as figures, a trend as a line that names its last value, a ranking as bars that carry their own numbers. The audit log is a plain table in which a long question is readable in full.
 - **Scales past a toy schema.** On a 68-table database it lists every table by name, shows the columns of only the ten or so a question needs, and lets the model ask for more. Tested on Microsoft's AdventureWorks.
 - **Runs on DuckDB and PostgreSQL.** The semantic model is written once and translated to the connected database. Every metric returns the same numbers on both, and tests prove it.
 - **Works with other AI tools.** The same governed and guarded tools are exposed as an MCP server for Claude Desktop or an IDE agent.
@@ -311,7 +312,7 @@ streamlit run app.py
 
 Use the "Signed in as" box in the sidebar to switch between the demo users and see the same question return different data. Set `ACCESS_POLICY` to use your own policy file, and `AUDIT_LOG` to move the log.
 
-No API key? The app still starts in **offline demo mode**, which answers the five sample questions in the sidebar with fixed requests. That mode is for trying the interface; it is not a model.
+No API key? The app still starts in **offline demo mode**, which answers the five sample questions on the start page with fixed requests. That mode is for trying the interface; it is not a model.
 
 ### Use your ChatGPT plan instead of an API key
 
@@ -330,7 +331,7 @@ How it is built (`askdb/chatgpt_plan.py`):
 - **Only a completed reply counts.** A stream that fails or stops early is an error, not a partial answer. A used-up limit is reported in plain words with the link to ChatGPT's usage settings, and is not retried.
 - **It does not default to the most expensive model.** The service lists the flagship first, and that one draws on a plan several times faster than the tiers below it. Without `CHATGPT_MODEL`, the newest middle-tier model the account lists is used.
 
-Checked against the real service on 24 December 2026: registration and sign-in, the identity check against OpenAI's live keys, the model list, and questions answered through the agent and the app on four of the listed models. Token renewal follows the documentation and is covered by the stand-in tests.
+Checked against the real service on 24 December 2026: registration and sign-in, the identity check against OpenAI's live keys, the model list, and questions answered through the agent and the app on four of the listed models. Token renewal was checked the same day: both tokens were replaced, and the credentials file kept its owner-only permissions.
 
 What to know before relying on it:
 
@@ -396,13 +397,15 @@ python eval/replay_eval.py eval/adventureworks_blind_run_test.json --suite adven
 python -m pytest -q
 ```
 
-471 tests: 424 run anywhere, 20 need the AdventureWorks database (one command builds it, and CI does), and 27 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+495 tests: 448 run anywhere, 20 need the AdventureWorks database (one command builds it, and CI does), and 27 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
 
 `tests/test_verified.py` covers the verified queries: the plain-Python recount of each one, 14 kinds of bad parameter value (including SQL smuggled into a number or a date), 12 ways of defining a query badly, the lookup of the closest queries, and the agent and MCP paths.
 
 `tests/test_adventureworks.py` covers the large database: reading Microsoft's script, the integrity checks on the loaded data, the table lookup, asking for more tables, and the rule that SQL on a table that was not shown fails the grade.
 
 `tests/test_access.py` and `tests/test_audit.py` cover access control and the audit log: the comparison against physically filtered databases described above, 17 ways of writing a wrong policy, a question that claims to be the administrator, user attributes that try to inject SQL, and for the log every kind of damage (an edited line, an edit with a recomputed hash, deleted, reordered, repeated or cut lines), concurrent writers and a log that cannot be written.
+
+`tests/test_display.py` covers what the reader sees: column labels and figures, the shape of each chart, the page's empty state, and the rule that text somebody typed reaches the audit log's reader as text (no markup, links or pictures).
 
 `tests/test_hardening.py` holds the adversarial cases: 37 bypass attempts against the SQL check (quoted and schema-qualified function names, hidden subqueries, shadowed table names, stacked statements), a runaway recursive query that must be stopped by the time limit, more than 400 malformed model replies that must never crash the agent, concurrent sessions, and a checksum on the sample data so the saved runs cannot drift silently. `tests/test_chatgpt_plan.py` covers the ChatGPT sign-in against a stand-in for OpenAI's services built from their published contract: ten ways a sign-in can fail to check out (a reply for another attempt, a forged, expired or unsigned identity), token renewal under concurrency, and every way a streamed reply can end. `tests/test_fuzz.py` holds the generated tests described under "A second pass, by enumeration"; their PostgreSQL twins are in `tests/test_postgres.py`. CI also runs `ruff check`.
 
@@ -431,6 +434,7 @@ askdb/
   access.py         per-user access rules, applied to every query below the agent
   audit.py          hash-chained audit log, its verifier and checkpoints
   limits.py         per-user rate limit
+  display.py        labels, figures, charts and the audit table, as the app shows them
   database.py       DuckDB and PostgreSQL backends behind one interface
   db.py             sample data, DuckDB connection and schema description
   llm.py            Anthropic, OpenAI and offline providers

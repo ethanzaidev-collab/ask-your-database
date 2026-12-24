@@ -1,0 +1,31 @@
+# The look of the app. Colours carry meaning here and are repeated in askdb/display.py:
+# cobalt for answers built from the governed catalog, fir green for verified queries,
+# amber for model-written SQL that still needs a person's review.
+[theme]
+base = "light"
+primaryColor = "#2646A6"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F5F7"
+textColor = "#17202A"
+linkColor = "#2646A6"
+borderColor = "#D8DDE2"
+codeBackgroundColor = "#F3F5F7"
+dataframeHeaderBackgroundColor = "#F3F5F7"
+font = "sans-serif"
+headingFont = "serif"
+codeFont = "monospace"
+codeFontSize = "0.84rem"
+headingFontSizes = ["2.5rem", "1.4rem", "1.15rem"]
+headingFontWeights = [600, 600, 600]
+baseRadius = "0.25rem"
+metricValueFontSize = "2.3rem"
+metricValueFontWeight = 600
+showSidebarBorder = true
+
+[theme.sidebar]
+backgroundColor = "#F3F5F7"
+secondaryBackgroundColor = "#FFFFFF"
+
+[client]
+# No "Deploy" button or developer menu: this is an app for people asking questions.
+toolbarMode = "minimal"
