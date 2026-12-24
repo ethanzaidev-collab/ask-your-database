@@ -9,6 +9,7 @@ from askdb.access import load_policy
 from askdb.agent import MAX_HISTORY_TURNS, Answer, ask, turn_from
 from askdb.audit import open_audit
 from askdb.database import open_database
+from askdb.display import plain
 from askdb.llm import OfflineDemoLLM, get_llm
 from askdb.semantic import load_model
 
@@ -50,14 +51,14 @@ def styled(frame: pd.DataFrame):
 
 def render(answer: Answer, index: int, live: bool) -> None:
     if answer.clarification:
-        st.markdown(answer.clarification)
+        st.markdown(plain(answer.clarification))
         if live:  # Only the latest question can still be answered with a click.
             for number, option in enumerate(answer.options):
-                if st.button(option, key=f"option-{index}-{number}"):
+                if st.button(plain(option), key=f"option-{index}-{number}"):
                     st.session_state.pending = option
                     st.rerun()
         return
-    st.markdown(answer.summary)
+    st.markdown(plain(answer.summary))
     if not answer.answered:
         if answer.error:
             with st.expander("Details"):
@@ -134,7 +135,7 @@ if grant is not None and grant.audit_log and st.sidebar.checkbox("Show audit log
 
 for position, (past_question, past_answer) in enumerate(history):
     with st.chat_message("user"):
-        st.markdown(past_question)
+        st.markdown(plain(past_question))  # may be a model-written option the user clicked
     with st.chat_message("assistant"):
         render(past_answer, position, live=position == len(history) - 1)
 
@@ -144,7 +145,7 @@ question = st.chat_input("Ask about customers, orders, products or revenue") or 
 
 if question:
     with st.chat_message("user"):
-        st.markdown(question)
+        st.markdown(plain(question))
     with st.chat_message("assistant"), st.spinner("Working on it..."):
         earlier = [turn_from(answer) for _, answer in history][-MAX_HISTORY_TURNS:]
         result = ask(question, database.session(), llm, model=model, history=earlier, grant=grant, audit=audit)

@@ -60,7 +60,11 @@ def download(path: Path = ZIP_PATH) -> Path:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         print(f"Downloading {URL}")
-        urllib.request.urlretrieve(URL, path)  # noqa: S310 - fixed https URL
+        partial = path.with_suffix(".part")
+        with urllib.request.urlopen(URL, timeout=120) as response, open(partial, "wb") as out:  # noqa: S310 - fixed https URL
+            while chunk := response.read(1 << 20):
+                out.write(chunk)
+        partial.replace(path)  # only a complete download gets the final name
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if digest != SHA256:
         raise SystemExit(f"{path} has SHA-256 {digest}, expected {SHA256}. Delete it and run again.")
@@ -170,7 +174,8 @@ def build(zip_path: Path = ZIP_PATH, db_path: Path = DB_PATH) -> dict:
             rows = read_rows(raw, table["field"], table["row"], len(columns))
             if rows is None:
                 continue
-            frame = pd.DataFrame(rows, columns=[f"c{i}" for i in range(len(columns))], dtype="object")  # noqa: F841
+            frame = pd.DataFrame(rows, columns=[f"c{i}" for i in range(len(columns))], dtype="object")
+            con.register("frame", frame)
             selected, kept = [], []
             for position, column in enumerate(columns):
                 if column["type"] is None:

@@ -35,7 +35,7 @@ def pg():
     import psycopg
     from load_sample_postgres import load_sample
 
-    read_only_dsn = load_sample(ADMIN_DSN)
+    read_only_dsn = load_sample(ADMIN_DSN, replace=True)
     with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
         admin.execute("DROP TABLE IF EXISTS secret_notes")
         admin.execute("CREATE TABLE secret_notes (note TEXT)")  # deliberately not granted to the agent
@@ -227,6 +227,68 @@ def test_postgres_query_shapes_cannot_reach_hidden_rows_or_columns(pg):
     assert maria.run("SELECT COUNT(*) FROM orders o WHERE NOT EXISTS (SELECT 1 FROM customers c WHERE c.customer_id = o.customer_id)")[1] == [(0,)]
 
 
+def test_system_catalogs_cannot_be_reached_through_a_with_query(pg):
+    """Found in review: pg_stats holds real column values and pg_stat_activity other users' queries.
+    A WITH query of the same name in another scope used to make the outer reference pass the check."""
+    from askdb.access import AccessDenied, load_policy
+    from askdb.guard import UnsafeSQL
+
+    def shadow(name, columns="*"):
+        return f"SELECT {columns} FROM {name} WHERE EXISTS (WITH {name} AS (SELECT 1 AS x) SELECT x FROM {name})"
+
+    tricks = [
+        shadow("pg_stats", "attname, most_common_vals::text"),
+        shadow("pg_stat_activity", "usename, query"),
+        shadow("pg_user", "usename"),
+        shadow("pg_tables", "tablename"),
+        "WITH a AS (SELECT tablename, most_common_vals::text FROM pg_stats), pg_stats AS (SELECT 1 AS x) SELECT * FROM a",
+        "SELECT (ts_stat('SELECT to_tsvector(country) FROM customers')).word",
+        "SELECT ts_stat('SELECT to_tsvector(name) FROM customers')",
+    ]
+    maria = load_policy().grant("maria@shop.example", MODEL, pg).secure(pg)
+    for sql in tricks:
+        with pytest.raises(UnsafeSQL):
+            check_sql(sql, pg.table_names(), dialect="postgres")
+    for sql in tricks[:5]:  # and with the SQL check skipped, the access layer refuses the table by itself
+        with pytest.raises(AccessDenied):
+            maria.run(sql)
+    # What was at stake: without either layer the database does hand these over to the read-only role.
+    leaked = pg.run("SELECT most_common_vals::text FROM pg_stats WHERE tablename = 'customers' AND attname = 'country'")[1]
+    assert "United States" in str(leaked) and "Japan" in str(leaked)  # countries Maria may not see
+
+
+def test_conditions_written_to_fail_on_hidden_rows_do_not_fail_on_postgres(pg):
+    """Found in review: PostgreSQL moved such a condition below the row filter and the error gave the row away."""
+    from askdb.access import load_policy, secure_sql
+
+    grant = load_policy().grant("maria@shop.example", MODEL, pg)
+    maria = grant.secure(pg)
+    hidden_customer = pg.run("SELECT MIN(customer_id) FROM customers WHERE country = 'United States'")[1][0][0]
+    hidden_order = pg.run(f"SELECT MIN(order_id) FROM orders WHERE customer_id = {hidden_customer}")[1][0][0]
+    probes = {
+        f"SELECT COUNT(*) FROM orders o WHERE 1 / (CASE WHEN o.customer_id = {hidden_customer} THEN 0 ELSE 1 END) = 1": 3319,
+        f"SELECT COUNT(*) FROM order_items WHERE 1 / (CASE WHEN order_id = {hidden_order} THEN 0 ELSE 1 END) = 1": 8413,
+        "SELECT COUNT(*) FROM customers WHERE 1 / (CASE WHEN country = 'Japan' THEN 0 ELSE 1 END) = 1": 329,
+        f"SELECT COUNT(*) FROM orders o JOIN order_items oi ON oi.order_id = o.order_id WHERE CAST(CASE WHEN o.customer_id = {hidden_customer} THEN 'x' ELSE '1' END AS INT) = 1": 8413,
+    }
+    for sql, expected in probes.items():
+        assert maria.run(sql)[1] == [(expected,)], sql
+    # Without the fence the first probe fails with "division by zero": that is the leak.
+    unfenced = secure_sql(next(iter(probes)), grant, "postgres", pg.table_names()).replace(" OFFSET 0", "")
+    with pytest.raises(QueryError, match="division by zero"):
+        pg.run(unfenced)
+    with pytest.raises(QueryError, match="division by zero"):  # a row she may see still fails: the probe is real
+        maria.run("SELECT COUNT(*) FROM customers WHERE 1 / (CASE WHEN country = 'Germany' THEN 0 ELSE 1 END) = 1")
+
+
+def test_loader_refuses_to_drop_tables_it_did_not_announce(pg):
+    from load_sample_postgres import load_sample
+
+    with pytest.raises(SystemExit, match="already exist and would be dropped: customers, order_items, orders, products"):
+        load_sample(ADMIN_DSN)
+    assert pg.run("SELECT COUNT(*) FROM customers")[1] == [(2000,)]
+
+
 def test_governed_and_verified_blind_replies_pass_on_postgres(pg, duck):
     """The model's saved governed and verified requests give reference-correct answers on PostgreSQL too."""
     from run_eval import load_cases, matches_reference
@@ -289,7 +351,7 @@ def test_loader_returns_a_url_that_open_database_accepts(pg, monkeypatch):
     from askdb.database import open_database
     from load_sample_postgres import load_sample
 
-    url = load_sample(ADMIN_DSN, n_customers=50, n_orders=200, role="askdb_ro_tmp")
+    url = load_sample(ADMIN_DSN, n_customers=50, n_orders=200, role="askdb_ro_tmp", replace=True)
     assert url.startswith("postgresql://askdb_ro_tmp:")
     monkeypatch.setenv("DATABASE_URL", url)
     database = open_database()
@@ -297,4 +359,4 @@ def test_loader_returns_a_url_that_open_database_accepts(pg, monkeypatch):
         assert database.label == "PostgreSQL" and database.scalar("SELECT COUNT(*) FROM orders") == 200
     finally:
         database.close()
-        load_sample(ADMIN_DSN)  # restore the full sample for any test that runs after this one
+        load_sample(ADMIN_DSN, replace=True)  # restore the full sample for any test that runs after this one

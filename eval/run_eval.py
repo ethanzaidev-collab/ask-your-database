@@ -26,6 +26,7 @@ from sqlglot import exp  # noqa: E402
 
 from askdb.agent import Turn, ask, turn_from  # noqa: E402
 from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly  # noqa: E402
+from askdb.guard import visible_ctes  # noqa: E402
 from askdb.llm import OfflineDemoLLM, get_llm  # noqa: E402
 from askdb.semantic import load_model  # noqa: E402
 
@@ -139,8 +140,12 @@ def used_unseen_table(answer) -> str | None:
     if answer.source != "sql" or answer.tables_shown is None:
         return None
     shown = {t.lower() for t in answer.tables_shown}
-    for table in sqlglot.parse_one(answer.sql).find_all(exp.Table):
-        if table.name and table.name.lower() not in shown:
+    try:
+        tree = sqlglot.parse_one(answer.sql, read="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return "(unreadable SQL)"
+    for table in tree.find_all(exp.Table):
+        if table.name and table.name.lower() not in shown and table.name.lower() not in visible_ctes(table):
             return table.name
     return None
 

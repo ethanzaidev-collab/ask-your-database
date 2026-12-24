@@ -160,9 +160,27 @@ def run_verified_query(name: str, params: dict | None = None) -> dict:
 
 
 @mcp.tool()
-def get_schema() -> str:
-    """Tables, columns and sample values. Needed only for run_query."""
-    return _describe("get_schema", lambda db, model: db.schema_text())
+def get_schema(tables: list[str] | None = None) -> str:
+    """Tables, columns and sample values. Needed only for run_query.
+
+    On a large database, call it without arguments for the list of tables, then with the names
+    of the tables you need to see their columns, keys and descriptions.
+    """
+
+    def render(db, model) -> str:
+        docs = model.schema_docs
+        if docs is None:
+            return db.schema_text()
+        grant = getattr(db, "grant", None)
+        hidden = grant.denied_tables if grant else frozenset()
+        hidden_columns = grant.denied_columns if grant else frozenset()
+        uncounted = frozenset(t for t, rule in grant.rules.items() if rule.predicates) if grant else frozenset()
+        wanted = docs.known(tables or [], hidden)
+        if not wanted:
+            return "Tables (call get_schema again with the names you need):\n" + docs.directory_text(hidden, uncounted)
+        return docs.detail_text(wanted, docs.profile(db), hidden, hidden_columns, uncounted)
+
+    return _describe("get_schema", render)
 
 
 @mcp.tool()

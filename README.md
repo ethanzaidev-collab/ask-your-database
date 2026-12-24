@@ -108,7 +108,7 @@ In this demo "verified" has a concrete meaning: `tests/test_verified.py` recompu
 
 | Layer | What it stops |
 |---|---|
-| SQL check (`askdb/guard.py`) | Anything that is not a single `SELECT`: updates, deletes, DDL, multiple statements, unknown tables, system schemas, file-reading functions, and functions that reveal the server, the account or its privileges. Function names are checked after parsing, so quoting or schema-qualifying a name does not hide it. A missing, oversized or `LIMIT ALL` row limit is replaced with the cap. Applies to compiled and model-written SQL alike. |
+| SQL check (`askdb/guard.py`) | Anything that is not a single `SELECT`: updates, deletes, DDL, multiple statements, unknown tables, system tables and schemas, file-reading functions, and functions that reveal the server, the account or its privileges. Function names are checked after parsing, so quoting or schema-qualifying a name does not hide it. A function the parser does not know is refused unless it is on a short list, because no block list keeps up with an engine's functions. A `WITH` query's name counts as a table only where SQL scoping says it is one. A missing, oversized or `LIMIT ALL` row limit is replaced with the cap. Applies to compiled and model-written SQL alike. |
 | Read-only connection | DuckDB is opened read-only. On PostgreSQL the agent connects as a role that only has `SELECT` on the exposed tables, and every query runs in a `READ ONLY` transaction that is always rolled back, so nothing a query sets or changes can persist. |
 | No external access | DuckDB's file and network access is switched off. On PostgreSQL the check blocks `pg_*`, large-object, `dblink` and query-to-XML functions, `SELECT INTO`, row locks, data-modifying CTEs and the system catalogs. |
 | Resource limits | A query that runs past its time limit is stopped (an interrupt on DuckDB, `statement_timeout` on PostgreSQL). On DuckDB memory and threads are capped and the settings are locked. |
@@ -137,6 +137,9 @@ How it is enforced:
 - **Filters follow the joins.** Hiding a customer hides that customer's orders and order lines too. The policy states the rule once, on `customers`; the joins in the semantic model carry it to `orders` and `order_items`.
 - **The catalog shrinks to match.** A metric, dimension, verified query or business rule built on a hidden column is removed from what the model is shown, so it declines instead of failing. For the support agent above, revenue and everything else priced disappears.
 - **Identity never comes from the conversation.** The app's "Signed in as" box is a demo switcher; a real deployment passes the user from its sign-in system. The MCP server reads `ASKDB_USER` from its environment. Switching user clears the conversation.
+- **Two layers, not one.** The access wrapper keeps its own list of the tables a user may name and refuses anything else, whether or not the SQL check ran first.
+- **Row filters are fenced.** Each filtered subquery ends in `OFFSET 0`. It changes no result, but it stops PostgreSQL from evaluating the rest of the query on a hidden row before the filter removes it, where a condition written to fail on that row would give it away through the error. The price is that the database can no longer push the query's own conditions into the filtered table, which costs speed on large tables.
+- **On a large database, a filter has to be complete.** Where foreign keys are known from the schema document, a role that filters a table must also filter, deny or explicitly open every table that points at it. Otherwise the policy is rejected.
 - **Mistakes close access, they do not open it.** An unknown user, a misspelt setting, a filter on a table that does not exist, a missing attribute or a query the rewriter cannot parse are all errors. A user without restrictions gets byte-for-byte the prompt the blind runs used, and a test checks that.
 
 The answer shows the SQL exactly as it ran, including the added rules.
@@ -148,7 +151,7 @@ How it was checked: for each restricted user the tests build a second database t
 What this does not do:
 
 - It is enforced in the application. Everything still runs under one database account, so anyone who can reach the database directly bypasses it. For hard isolation, add the database's own row-level security underneath.
-- A database error message can mention a value from a row before the filter removes it. The rewriting does not address that side channel.
+- The fence closes the error side channel in every case the tests try, on both databases. That is evidence, not proof: timing differences are not addressed at all.
 - Totals and percentages are computed over the rows a user may see. "Share of revenue" for a regional manager is a share of their region.
 - The model's behaviour under a restricted catalog has not been blind-tested. Enforcement does not depend on it; the quality of the declines does.
 - The hash chain shows edits and deletions inside the file. It cannot show a cut-off tail or a full rewrite unless the latest hash is also kept somewhere the writer cannot change.
@@ -175,6 +178,19 @@ streamlit run app.py
 - A follow-up question is shown the tables of the answer it continues.
 
 **The semantic model** (`semantic/adventureworks.yml`) is deliberately small: 13 metrics and 20 dimensions for sales, purchasing, scrap and headcount. Everything else goes through the SQL fallback. Two things had to be added to the compiler for real data: optional lookups become `LEFT JOIN`s so that rows without a match are kept (209 of the 504 products have no category), and filters can test for empty values. A test groups every metric by every dimension and requires the groups to add up to the total, which catches both dropped and double-counted rows.
+
+## What a code review found
+
+After the features were done, the whole codebase was read again with one question: how would I get past this? Two answers were real, and both are fixed with tests that reproduce them.
+
+- **A `WITH` query could lend its name to a system table.** The SQL check accepted any table name that some `WITH` query in the statement defined. `SELECT * FROM pg_stats WHERE EXISTS (WITH pg_stats AS (SELECT 1) SELECT * FROM pg_stats)` therefore passed, and its outer reference read the real `pg_stats`. Through that, a row-restricted user on PostgreSQL could read column statistics holding values of rows they may not see, and the text of other users' running queries. On DuckDB it exposed table sizes and the database file's path. Tables the database role had no rights on stayed closed: the database refused them.
+- **PostgreSQL functions that run a query passed as text.** `ts_stat('SELECT ...')` executes its argument, out of sight of the SQL check and of the access rules. It was not on the block list, and no block list would have caught the next one, so unknown functions are now refused by default.
+
+The review also found and fixed: the error side channel described above (it was documented as a limit; it turned out to be closable); model-written text rendered as Markdown, where a planted database value could have produced an image link that carries data out of the browser; access rules that missed metrics on tables written in CamelCase; a loader that dropped existing tables without asking; an audit-log crash on invalid Unicode; and unpinned versions of the two libraries the security checks are built on. `tests/test_review_findings.py` has a test for each.
+
+## What is sent to the model
+
+The model provider receives the question, the catalog, table and column names with Microsoft's or your descriptions, the distinct values of short low-cardinality text columns, date ranges, up to five rows of the previous answer in a conversation, and up to twenty rows of each result for the one-sentence summary (each value cut to 120 characters). Under access rules all of that is the user's filtered view. If result rows must not leave your network, set `ASKDB_SEND_ROWS=off`: answers then come without a written summary and follow-up questions see the earlier request but not its rows. Column values in the schema description are still sent; for those, use a model you host.
 
 ## Results
 
@@ -270,7 +286,7 @@ Start it with `ASKDB_USER=maria@shop.example python mcp_server.py` to act for on
 | `run_verified_query` | Run a verified query unchanged, with checked parameter values. |
 | `get_catalog` | Governed metrics, dimensions and business rules. |
 | `query_metrics` | Query governed metrics; the SQL is compiled from the official definitions. |
-| `get_schema` | Tables, columns and sample values, for the fallback. |
+| `get_schema` | Tables, columns and sample values, for the fallback. On a large database it lists the tables, and details the ones named in a second call. |
 | `run_query` | One guarded, read-only `SELECT` for questions outside the catalog. |
 
 ## PostgreSQL
@@ -278,6 +294,7 @@ Start it with `ASKDB_USER=maria@shop.example python mcp_server.py` to act for on
 ```bash
 # Optional: load the sample data and create a SELECT-only role for the agent
 python scripts/load_sample_postgres.py postgresql://admin:password@localhost:5432/shop
+# It stops if customers, products, orders or order_items already exist there; --replace drops and reloads them.
 
 export DATABASE_URL=postgresql://askdb_ro:...@localhost:5432/shop   # printed by the script
 streamlit run app.py        # or: python mcp_server.py
@@ -310,7 +327,7 @@ python eval/replay_eval.py eval/adventureworks_blind_run_test.json --suite adven
 python -m pytest -q
 ```
 
-332 tests: 298 run anywhere, 17 need the AdventureWorks database (one command builds it, and CI does), and 17 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+391 tests: 351 run anywhere, 20 need the AdventureWorks database (one command builds it, and CI does), and 20 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
 
 `tests/test_verified.py` covers the verified queries: the plain-Python recount of each one, 14 kinds of bad parameter value (including SQL smuggled into a number or a date), 12 ways of defining a query badly, the lookup of the closest queries, and the agent and MCP paths.
 

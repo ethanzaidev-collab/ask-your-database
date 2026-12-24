@@ -36,9 +36,10 @@ _TAIL = 262_144
 
 def _trim(value: Any) -> Any:
     if isinstance(value, str):
+        value = value.encode("utf-8", "replace").decode("utf-8")  # a lone surrogate cannot be written or hashed
         return value if len(value) <= _MAX_TEXT else value[:_MAX_TEXT] + "...[cut]"
     if isinstance(value, dict):
-        return {str(k)[:200]: _trim(v) for k, v in list(value.items())[:50]}
+        return {str(_trim(str(k)))[:200]: _trim(v) for k, v in list(value.items())[:50]}
     if isinstance(value, (list, tuple)):
         return [_trim(v) for v in list(value)[:50]]
     if isinstance(value, float) and (value != value or value in (float("inf"), float("-inf"))):

@@ -179,6 +179,12 @@ ROW_PROBES = [
     "SELECT status, COUNT(*) FROM orders GROUP BY ALL",
     "SELECT COUNT(*) FROM customers c WHERE (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.customer_id) > 10",
     "SELECT COUNT(*) FROM products",
+    # Shapes the first version of the rewriting changed the meaning of (found in review).
+    "SELECT x.b, x.c FROM customers AS x(a, b, c, d, e) ORDER BY x.a LIMIT 5",
+    "SELECT COUNT(*) FROM (customers c JOIN orders o ON o.customer_id = c.customer_id)",
+    "SELECT c.country, COUNT(*) FROM (customers c JOIN orders o USING (customer_id)) JOIN order_items oi USING (order_id) GROUP BY 1",
+    "SELECT * FROM (SELECT country, segment FROM customers) PIVOT (COUNT(*) FOR segment IN ('Consumer', 'Enterprise') GROUP BY country)",
+    "WITH RECURSIVE r(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM r WHERE i < 3) SELECT r.i, (SELECT COUNT(*) FROM customers) FROM r",
 ]
 
 
@@ -530,7 +536,7 @@ def test_app_switching_user_filters_answers_clears_the_conversation_and_gates_th
     app.sidebar.selectbox[0].set_value(SAM).run()
     assert len(app.chat_message) == 0
     press(app, "Show monthly revenue for 2025")
-    assert app.chat_message[-1].markdown[0].value == "I couldn't answer that with the data this account can see."
+    assert app.chat_message[-1].markdown[0].value.replace("\\", "") == "I couldn't answer that with the data this account can see."
     assert len(app.dataframe) == 0
 
     app.sidebar.selectbox[0].set_value(ANA).run()

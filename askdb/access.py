@@ -23,11 +23,12 @@ from sqlglot.errors import SqlglotError
 
 from . import db as _duck
 from .database import Database, QueryError
+from .guard import visible_ctes
 from .semantic import SemanticError, SemanticModel, _literal
 
 DEFAULT_POLICY = Path(__file__).resolve().parent.parent / "semantic" / "access.yml"
 ATTRIBUTE = re.compile(r"\{\{\s*(\w+)\s*\}\}")
-_ROLE_KEYS = {"description", "row_filters", "deny_tables", "deny_columns", "free_sql", "audit_log"}
+_ROLE_KEYS = {"description", "row_filters", "deny_tables", "deny_columns", "open_tables", "free_sql", "audit_log"}
 _USER_KEYS = {"role", "attributes"}
 _TOP_KEYS = {"version", "default_user", "roles", "users"}
 
@@ -42,7 +43,7 @@ class AccessDenied(QueryError):
 
 @dataclass(frozen=True)
 class TableRule:
-    columns: tuple[str, ...] | None  # the columns the user may see; None means all of them
+    columns: tuple[str, ...] | None  # the columns the user may see, named as in the database; None means all
     predicates: tuple[exp.Expression, ...]  # row filters, all of which must hold
 
 
@@ -167,8 +168,9 @@ class AccessPolicy:
         tables = database.table_names()
 
         def columns_of(table: str) -> list[str]:
+            """The table's columns, spelled as the database spells them."""
             probe = exp.select("*").from_(exp.to_table(table)).limit(0).sql(dialect=database.dialect)
-            return [c.lower() for c in database.run(probe, 1)[0]]
+            return list(database.run(probe, 1)[0])
 
         denied_tables = set()
         for table in role.get("deny_tables") or []:
@@ -179,7 +181,7 @@ class AccessPolicy:
         denied_columns: set[tuple[str, str]] = set()
         for item in role.get("deny_columns") or []:
             table, _, column = str(item).lower().partition(".")
-            if table not in tables or column not in columns_of(table):
+            if table not in tables or column not in [c.lower() for c in columns_of(table)]:
                 raise PolicyError(f"{where}: deny_columns names '{item}', which is not a column in the database")
             denied_columns.add((table, column))
 
@@ -215,6 +217,27 @@ class AccessPolicy:
                 predicates.setdefault(child, []).append(exp.Exists(this=lookup))
                 inherited.setdefault(parent, []).append(child)
 
+        # With a schema document the foreign keys are known, so a table that points at a filtered table
+        # but has no rule of its own is caught here. Leaving it readable would show rows that belong to
+        # hidden ones, so the policy author has to decide: filter it, deny it, or declare it open.
+        open_tables = {str(t).lower() for t in role.get("open_tables") or []}
+        for table in open_tables:
+            if table not in tables:
+                raise PolicyError(f"{where}: open_tables names '{table}', which is not a table in the database")
+        if model.schema_docs is not None:
+            covered = set(predicates) | denied_tables | open_tables
+            loose = sorted(
+                doc.name
+                for name, doc in model.schema_docs.tables.items()
+                if name in tables and name not in covered and any(k.references.lower() in predicates for k in doc.foreign_keys)
+            )
+            if loose:
+                raise PolicyError(
+                    f"{where}: these tables refer to a row-filtered table but have no rule of their own: "
+                    f"{', '.join(loose)}. Give each a row filter, list it under deny_tables, or under open_tables "
+                    "if all of its rows may be seen."
+                )
+
         rules: dict[str, TableRule] = {}
         for table in sorted(set(predicates) | {t for t, _ in denied_columns}):
             if table in denied_tables:
@@ -222,7 +245,7 @@ class AccessPolicy:
             visible = None
             hidden = {c for t, c in denied_columns if t == table}
             if hidden:
-                visible = tuple(c for c in columns_of(table) if c not in hidden)
+                visible = tuple(c for c in columns_of(table) if c.lower() not in hidden)
                 if not visible:
                     raise PolicyError(f"{where}: every column of '{table}' is denied; deny the table instead")
             rules[table] = TableRule(visible, tuple(predicates.get(table, [])))
@@ -264,7 +287,7 @@ def _restrict_model(
 
     def blocked(sql: str, extra_tables: set[str]) -> bool:
         tables, columns = _references(sql, model.dialect)
-        tables |= extra_tables
+        tables |= {t.lower() for t in extra_tables}
         if tables & denied_tables:
             return True
         for qualifier, column in columns:
@@ -275,23 +298,30 @@ def _restrict_model(
                 return True
         return False
 
-    model_tables = {d.table for d in model.dimensions.values()} | {m.base for m in model.metrics.values()}
+    # Names are compared in lower case throughout: a model may write SalesOrderHeader, a policy salesorderheader.
+    model_tables = {d.table.lower() for d in model.dimensions.values()} | {m.base.lower() for m in model.metrics.values()}
     for metric in model.metrics.values():
-        model_tables |= set(metric.tables)
+        model_tables |= {t.lower() for t in metric.tables}
     metrics = {m.name for m in model.metrics.values() if blocked(m.sql, {m.base, *m.tables})}
     dimensions = {d.name for d in model.dimensions.values() if blocked(d.sql, {d.table})}
     verified = {q.name for q in model.verified.queries.values() if blocked(q.render(q.example_params()), set())}
-    mentions = {f"{table}.{column}" for table, column in denied_columns}
+    mentions = {f"{table}.{column}" for table, column in denied_columns}  # lower case; rules are matched likewise
     return model.restricted(metrics, dimensions, verified, denied_tables, mentions)
 
 
-def secure_sql(sql: str, grant: Grant, dialect: str) -> str:
+def secure_sql(sql: str, grant: Grant, dialect: str, known: set[str] | None = None) -> str:
     """Rewrite a query so it can only reach the rows and columns the user may see.
 
     Each reference to a restricted table becomes
-    ``(SELECT <visible columns> FROM table WHERE <row filters>) AS <same name>``.
+    ``(SELECT <visible columns> FROM table WHERE <row filters> OFFSET 0) AS <same name>``.
     A hidden column simply does not exist for the rest of the query, and a hidden
     row cannot be counted, joined or guessed at through an aggregate.
+
+    ``OFFSET 0`` changes no result. It stops the database from moving the rest of the query's
+    conditions inside the subquery, where PostgreSQL could evaluate them on a hidden row before
+    the filter removed it: a condition written to fail on such a row would then reveal it through
+    the error. ``known`` is the set of tables this user may name at all; anything else is refused
+    here as well, independently of the SQL check that normally runs first.
     """
     if not grant.rules and not grant.denied_tables:
         return sql
@@ -307,18 +337,30 @@ def secure_sql(sql: str, grant: Grant, dialect: str) -> str:
     ours: set[int] = set()  # table references inside the subqueries added here
     for table in list(tree.find_all(exp.Table)):
         name = table.name.lower()
-        if name in grant.denied_tables:
-            raise AccessDenied(f"table '{name}' is not available to this user")
+        if name and name in visible_ctes(table):
+            continue  # a WITH query of the statement itself, not a table
+        if isinstance(table.this, exp.Func) or not name:
+            raise AccessDenied("table functions are not available under access rules")
+        if name in grant.denied_tables or (known is not None and name not in known):
+            raise AccessDenied(f"table '{table.name}' is not available to this user")
         rule = grant.rules.get(name)
         if rule is None:
             continue
-        selected = [exp.column(c) for c in rule.columns] if rule.columns else [exp.Star()]
+        selected = [exp.column(c, quoted=True) for c in rule.columns] if rule.columns else [exp.Star()]
         inner = exp.select(*selected).from_(exp.to_table(name))
         for predicate in rule.predicates:
             inner = inner.where(predicate.copy())
-        wrapped = inner.subquery(table.alias or name, copy=False)
+        if rule.predicates:
+            inner = inner.offset(0)
+        alias = table.args.get("alias")  # kept whole, so "customers AS c (id, label)" still renames columns
+        wrapped = exp.Subquery(
+            this=inner, alias=alias.copy() if alias is not None else exp.TableAlias(this=exp.to_identifier(name))
+        )
+        for part in ("joins", "pivots", "laterals"):  # "(a JOIN b)" and PIVOT hang off the table: keep them
+            if table.args.get(part):
+                wrapped.set(part, table.args[part])
         table.replace(wrapped)
-        ours |= {id(t) for t in wrapped.find_all(exp.Table)}
+        ours |= {id(t) for t in inner.find_all(exp.Table)}
 
     # Fail closed: if any protected table is still referenced directly, refuse to run the query.
     for table in tree.find_all(exp.Table):
@@ -334,12 +376,15 @@ class SecuredDatabase:
         self.inner, self.grant = inner, grant
         self.dialect, self.label = inner.dialect, inner.label
         self.last_sql: str | None = None  # the query as it was actually executed
+        self._known: set[str] | None = None
 
     def table_names(self) -> set[str]:
-        return self.inner.table_names() - self.grant.denied_tables
+        if self._known is None:
+            self._known = self.inner.table_names() - self.grant.denied_tables
+        return set(self._known)
 
     def run(self, sql: str, max_rows: int = 200, timeout_s: float = 20.0) -> tuple[list[str], list[tuple]]:
-        self.last_sql = secure_sql(sql, self.grant, self.dialect)
+        self.last_sql = secure_sql(sql, self.grant, self.dialect, self.table_names())
         return self.inner.run(self.last_sql, max_rows, timeout_s)
 
     def scalar(self, sql: str) -> Any:
@@ -359,7 +404,7 @@ class SecuredDatabase:
                 if skip:
                     continue
                 if table in self.grant.rules:
-                    count = self.scalar(f"SELECT COUNT(*) FROM {table}")
+                    count = self.scalar(f'SELECT COUNT(*) FROM "{table}"')
                     line = f"Table {table} ({count} rows)"
                 lines.append(line)
                 continue
@@ -372,11 +417,11 @@ class SecuredDatabase:
                 dtype = rest.split(" values: ")[0].split(" range: ")[0]
                 line = f"  - {column} {dtype}"
                 if " values: " in rest:
-                    found = self.run(f"SELECT DISTINCT {column} FROM {table} ORDER BY 1", max_values + 1)[1]
+                    found = self.run(f'SELECT DISTINCT "{column}" FROM "{table}" ORDER BY 1', max_values + 1)[1]
                     if 0 < len(found) <= max_values:
                         line += " values: " + ", ".join(_duck._safe_value(v[0]) for v in found)
                 elif " range: " in rest:
-                    low, high = self.run(f"SELECT MIN({column}), MAX({column}) FROM {table}", 1)[1][0]
+                    low, high = self.run(f'SELECT MIN("{column}"), MAX("{column}") FROM "{table}"', 1)[1][0]
                     if low is not None:
                         line += f" range: {low} to {high}"
             lines.append(line)

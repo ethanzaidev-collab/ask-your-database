@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 
 import sqlglot
@@ -165,10 +166,19 @@ def _clean_chart(chart: Any, columns: list[str]) -> dict[str, str] | None:
     return None
 
 
+def send_rows() -> bool:
+    """Whether result rows may be shown to the model. ASKDB_SEND_ROWS=off keeps them on your side:
+    no written summary, and follow-up questions see the earlier request but not its rows."""
+    return os.environ.get("ASKDB_SEND_ROWS", "on").strip().lower() not in ("off", "0", "false", "no")
+
+
 def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple]) -> str:
     if not rows:
         return "The query ran, but no rows matched."
-    preview = "\n".join(str(tuple(str(v) for v in row)) for row in rows[:20])
+    if not send_rows():
+        return f"Returned {len(rows)} row(s)."
+    # Values come from the database, so they are untrusted and may be long: one line each, capped.
+    preview = "\n".join(str(tuple(_one_line(v, 120) for v in row)) for row in rows[:20])
     prompt = (
         f"Question: {question}\n"
         f"Columns: {', '.join(columns)}\n"
@@ -210,7 +220,7 @@ def history_text(history: list[Turn]) -> str:
         lines.append(f"[{number}] User: {_one_line(turn.question)}")
         if turn.kind == "answered":
             lines.append(f"    You answered with: {turn.detail}")
-            if turn.rows:
+            if turn.rows and send_rows():
                 lines.append(
                     f"    Result, first {len(turn.rows)} of {turn.total_rows} rows ({', '.join(turn.columns)}):"
                 )
@@ -268,7 +278,9 @@ def schema_section(
     text = f"{history[-1].question} {question}" if history else question
     earlier = _tables_of(history[-1], model) if history and history[-1].kind == "answered" else []
     shown = docs.select(text, profile, extra=[*extra, *earlier], hidden=hidden)
-    return docs.prompt_text(shown, profile, hidden, hidden_columns), shown
+    # The stored size of a row-filtered table counts rows this user cannot see, so it is not shown.
+    uncounted = frozenset(t for t, rule in grant.rules.items() if rule.predicates) if grant else frozenset()
+    return docs.prompt_text(shown, profile, hidden, hidden_columns, uncounted), shown
 
 
 def build_prompt(
@@ -404,6 +416,16 @@ def _answer(
             last_error = str(err)
             feedback = f"\nYour previous reply was rejected: {err}. Reply with JSON only.\n"
             continue
+        except Exception as err:  # the provider is down, timed out or refused: not something a retry prompt fixes
+            return Answer(
+                question,
+                False,
+                "The language model could not be reached. Please try again.",
+                attempts=attempt,
+                error=f"{type(err).__name__}: {_one_line(err)}",
+                rejections=rejections,
+                tables_shown=list(shown) if docs is not None else None,
+            )
 
         if plan.get("clarify"):
             if just_asked:

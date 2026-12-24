@@ -98,6 +98,7 @@ class SchemaDocs:
                     self._links[other].add(name)
         self._catalog: dict[str, set[str]] = {}  # table -> words of the metrics and dimensions built on it
         self._profiles: dict[Any, dict] = {}
+        self._indexes: dict[int, dict[str, dict[str, float]]] = {}  # word index per profile, built once
 
     @classmethod
     def from_file(cls, path: Path | str) -> SchemaDocs:
@@ -110,6 +111,7 @@ class SchemaDocs:
         about "revenue" finds the order tables even though no column is called revenue.
         """
         self._catalog = {}
+        self._indexes = {}
         for text, tables in entries:
             for table in tables:
                 if table.lower() in self.tables:
@@ -158,6 +160,8 @@ class SchemaDocs:
 
     def _documents(self, profile: dict) -> dict[str, dict[str, float]]:
         """For each table, the weight of every word that describes it."""
+        if id(profile) in self._indexes:
+            return self._indexes[id(profile)]
         docs: dict[str, dict[str, float]] = {}
         for name, table in self.tables.items():
             weights: dict[str, float] = {}
@@ -179,6 +183,8 @@ class SchemaDocs:
             for word in self._catalog.get(name, ()):
                 weights[word] = max(weights.get(word, 0.0), _WEIGHTS["catalog"])
             docs[name] = weights
+        if any(profile is kept for kept in self._profiles.values()):  # only profiles this object keeps alive
+            self._indexes[id(profile)] = docs
         return docs
 
     def path(self, start: str, goal: str, longest: int = 3) -> list[str]:
@@ -239,13 +245,18 @@ class SchemaDocs:
 
     # --- what the model is shown --------------------------------------------------------------------
 
-    def directory_text(self, hidden: frozenset[str] | set[str] = frozenset()) -> str:
+    def directory_text(
+        self, hidden: frozenset[str] | set[str] = frozenset(), uncounted: frozenset[str] | set[str] = frozenset()
+    ) -> str:
+        """One line per table. ``uncounted`` tables are listed without their size: the stored figure
+        counts every row, which a user who may see only some of them should not learn."""
         lines = []
         for name, table in self.tables.items():
             if name in hidden:
                 continue
             note = f": {table.description}" if table.description else ""
-            lines.append(f"- {table.name} ({table.area}, {table.rows} rows){note}")
+            size = table.area if name in uncounted else f"{table.area}, {table.rows} rows"
+            lines.append(f"- {table.name} ({size}){note}")
         return "\n".join(lines)
 
     def detail_text(
@@ -254,6 +265,7 @@ class SchemaDocs:
         profile: dict | None = None,
         hidden: frozenset[str] | set[str] = frozenset(),
         hidden_columns: frozenset[tuple[str, str]] | set[tuple[str, str]] = frozenset(),
+        uncounted: frozenset[str] | set[str] = frozenset(),
     ) -> str:
         profile = profile or {}
         lines = []
@@ -262,7 +274,8 @@ class SchemaDocs:
             if table is None or wanted.lower() in hidden:
                 continue
             note = f" {table.description}" if table.description else ""
-            lines.append(f"Table {table.name} ({table.rows} rows).{note}")
+            size = "" if wanted.lower() in uncounted else f" ({table.rows} rows)"
+            lines.append(f"Table {table.name}{size}.{note}")
             targets = {
                 key.columns[0]: f"{key.references}.{key.ref_columns[0]}" for key in table.foreign_keys if len(key.columns) == 1
             }
@@ -295,17 +308,18 @@ class SchemaDocs:
         profile: dict | None = None,
         hidden: frozenset[str] | set[str] = frozenset(),
         hidden_columns: frozenset[tuple[str, str]] | set[tuple[str, str]] = frozenset(),
+        uncounted: frozenset[str] | set[str] = frozenset(),
     ) -> str:
         """The schema section of the prompt: every table by name, and the picked ones in full."""
         visible = len(self.tables) - len([t for t in self.tables if t in hidden])
         common = ", ".join(sorted(self.common))
         parts = [
             f"Tables in this database ({visible}). Table and column names are written exactly as shown:\n"
-            + self.directory_text(hidden),
+            + self.directory_text(hidden, uncounted),
             "Columns of the tables most likely to matter for this question (for the SQL fallback)"
             + (f". Most tables also have these columns, left out below: {common}" if common else "")
             + ":\n"
-            + self.detail_text(names, profile, hidden, hidden_columns),
+            + self.detail_text(names, profile, hidden, hidden_columns, uncounted),
             'If the question needs a table that is listed above but whose columns are not shown, do not guess its '
             'columns. Reply {"tables": ["<table name>"]} and you will be shown them.',
         ]

@@ -1,9 +1,13 @@
 """Load the sample shop data into PostgreSQL and create a read-only role for the agent.
 
-    python scripts/load_sample_postgres.py postgresql://admin:password@localhost:5432/shop
+    python scripts/load_sample_postgres.py postgresql://admin:password@localhost:5432/shop [--replace]
 
 Prints the connection string of the read-only role. Put it in DATABASE_URL.
 The agent should never connect with the admin account.
+
+The sample uses the table names customers, products, orders and order_items. If any of them
+already exists in that database the script stops, because loading would drop it. Pass --replace
+only when those tables are an earlier copy of this sample.
 """
 
 from __future__ import annotations
@@ -27,8 +31,13 @@ def load_sample(
     seed: int = 7,
     n_customers: int = 2000,
     n_orders: int = 20000,
+    replace: bool = False,
 ) -> str:
-    """Create the tables, copy the rows in, and return the DSN of a SELECT-only role."""
+    """Create the tables, copy the rows in, and return the DSN of a SELECT-only role.
+
+    Refuses to touch a database that already has a table with one of the sample's names,
+    unless ``replace`` is set: those names are common, and the tables would be dropped.
+    """
     import psycopg
     from psycopg import sql
     from psycopg.conninfo import conninfo_to_dict
@@ -36,6 +45,16 @@ def load_sample(
     password = password or secrets.token_urlsafe(18)
     rows = sample_rows(seed, n_customers, n_orders)
     with psycopg.connect(admin_dsn, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ANY(%s)",
+            [list(TABLES)],
+        )
+        existing = sorted(row[0] for row in cur.fetchall())
+        if existing and not replace:
+            raise SystemExit(
+                f"These tables already exist and would be dropped: {', '.join(existing)}. "
+                "Use an empty database, or pass --replace if they are an earlier copy of the sample."
+            )
         cur.execute("DROP TABLE IF EXISTS order_items, orders, products, customers")
         for statement in SAMPLE_DDL.split(";"):
             if statement.strip():
@@ -66,7 +85,8 @@ def load_sample(
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    arguments = [a for a in sys.argv[1:] if a != "--replace"]
+    if len(arguments) != 1:
         raise SystemExit(__doc__)
     print("Loaded. Read-only connection for the agent:\n")
-    print("DATABASE_URL=" + load_sample(sys.argv[1]))
+    print("DATABASE_URL=" + load_sample(arguments[0], replace="--replace" in sys.argv[1:]))

@@ -1,6 +1,8 @@
-duckdb>=1.0
+# The SQL check and the access rules are built on how these two parse and run SQL, so they are
+# pinned: an upgrade is a deliberate step, taken with the adversarial tests green.
+duckdb==2.0.1
 psycopg[binary]>=3.1
-sqlglot>=25.0
+sqlglot==30.41.0
 pyyaml>=6.0
 streamlit>=1.50
 pandas>=2.0

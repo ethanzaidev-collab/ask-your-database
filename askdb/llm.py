@@ -17,13 +17,13 @@ class AnthropicLLM:
     def __init__(self, model: str | None = None) -> None:
         import anthropic
 
-        self.client = anthropic.Anthropic()
+        self.client = anthropic.Anthropic(timeout=60.0, max_retries=2)  # never hang a user's question
         self.model = model or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-6")
 
     def complete(self, system: str, user: str) -> str:
         message = self.client.messages.create(
             model=self.model,
-            max_tokens=1024,
+            max_tokens=2048,
             system=system,
             messages=[{"role": "user", "content": user}],
         )
@@ -34,7 +34,7 @@ class OpenAILLM:
     def __init__(self, model: str | None = None) -> None:
         from openai import OpenAI
 
-        self.client = OpenAI()
+        self.client = OpenAI(timeout=60.0, max_retries=2)
         self.model = model or os.environ.get("OPENAI_MODEL")
         if not self.model:
             raise RuntimeError("Set OPENAI_MODEL to the model you want to use.")

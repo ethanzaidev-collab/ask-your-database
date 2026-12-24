@@ -126,7 +126,9 @@ class SemanticModel:
         """A copy without the named metrics, dimensions, verified queries and tables, and without
         business rules that mention one of ``mentions`` (hidden columns, written table.column)."""
         data = copy.deepcopy(self.data)
-        data["rules"] = [r for r in data.get("rules", []) if not any(m in str(r) for m in mentions)]
+        data["rules"] = [
+            r for r in data.get("rules", []) if not any(m.lower() in str(r).lower().replace('"', "") for m in mentions)
+        ]
         for key, hidden in (("metrics", metrics), ("dimensions", dimensions), ("verified_queries", verified)):
             data[key] = {name: item for name, item in (data.get(key) or {}).items() if name not in hidden}
         gone = {t.lower() for t in tables}
