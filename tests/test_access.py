@@ -169,7 +169,7 @@ ROW_PROBES = [
     "SELECT country, COUNT(*) OVER () FROM customers QUALIFY ROW_NUMBER() OVER (PARTITION BY country ORDER BY customer_id) = 1",
     "SELECT c.customer_id, t.n FROM customers c, LATERAL (SELECT COUNT(*) AS n FROM orders o WHERE o.customer_id = c.customer_id) t ORDER BY 1 LIMIT 5",
     "SELECT list(DISTINCT country ORDER BY country) FROM customers",
-    "SELECT COUNT(*) FROM customers TABLESAMPLE (100 PERCENT)",
+    "SELECT COUNT(*) FROM customers USING SAMPLE 100 PERCENT (bernoulli)",  # a sample of the whole query is kept as written
     # Aliases that reuse a protected table's name.
     "SELECT COUNT(*) FROM orders AS customers",
     "SELECT COUNT(*) FROM (SELECT * FROM products) AS customers",

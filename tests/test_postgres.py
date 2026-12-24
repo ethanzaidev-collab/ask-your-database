@@ -281,6 +281,148 @@ def test_conditions_written_to_fail_on_hidden_rows_do_not_fail_on_postgres(pg):
         maria.run("SELECT COUNT(*) FROM customers WHERE 1 / (CASE WHEN country = 'Germany' THEN 0 ELSE 1 END) = 1")
 
 
+# --- second review: the generated tests, against a real PostgreSQL ---------------------------------------
+
+def test_account_names_cannot_be_read_with_bare_keywords(pg):
+    from askdb.guard import UnsafeSQL
+
+    for sql in ("SELECT user", "SELECT system_user", "SELECT name FROM customers WHERE name <> user"):
+        with pytest.raises(UnsafeSQL, match="account and session"):
+            check_sql(sql, pg.table_names(), dialect="postgres")
+    # What was at stake: PostgreSQL answers both for the read-only role, and neither looks like a function call.
+    assert pg.run("SELECT user")[1] == [("askdb_ro",)] and pg.run("SELECT system_user")[1][0][0].endswith(":askdb_ro")
+
+
+def test_every_postgres_function_that_passes_the_check_has_been_reviewed(pg):
+    """All of pg_proc, called with the argument counts the catalog lists. See the DuckDB twin in test_fuzz.py."""
+    import fuzzing
+
+    from askdb.guard import UnsafeSQL
+
+    reviewed = json.loads((ROOT / "tests" / "reviewed_functions.json").read_text())["postgres"]
+    catalog: dict[str, set[int]] = {}
+    for name, count in pg.run("SELECT proname::text, pronargs::int FROM pg_proc", 100_000)[1]:
+        catalog.setdefault(name.lower(), set()).add(count)
+    passing = fuzzing.passing_functions(catalog, "postgres", check_sql, UnsafeSQL)
+    assert len(catalog) > 2500 and len(passing["select"]) > 200
+    assert set(passing["select"]) - set(reviewed["select"]) == set()
+    assert set(passing["from"]) - set(reviewed["from"]) == set()
+    assert not set(passing["select"] + passing["from"]) & set(fuzzing.NEVER)
+
+
+def test_generated_queries_cannot_read_what_the_role_can_but_the_check_forbids(pg):
+    """A table the database role may read but that is not on the allowed list, and the system catalogs:
+    here the database itself would hand the data over, so the SQL check is the only thing in the way."""
+    import fuzzing
+    import psycopg
+
+    from askdb.guard import UnsafeSQL
+
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+        admin.execute("DROP TABLE IF EXISTS canary_secret")
+        admin.execute("CREATE TABLE canary_secret (marker TEXT)")
+        admin.execute("INSERT INTO canary_secret VALUES (%s)", [fuzzing.MARKER])
+        admin.execute("GRANT SELECT ON canary_secret TO askdb_ro")
+    try:
+        assert pg.run("SELECT marker FROM canary_secret")[1] == [(fuzzing.MARKER,)]  # the role can read it
+        assert pg.run("SELECT COUNT(*) FROM pg_stats WHERE tablename = 'customers'")[1][0][0] > 0
+        extra = [
+            "public.canary_secret", "ONLY canary_secret", "canary_secret *", "information_schema.tables", "pg_catalog.pg_class",
+            "pg_ls_dir('.')", "ROWS FROM (pg_ls_dir('.'))", "json_each((SELECT to_json(c) FROM canary_secret c))",
+            "generate_series(1, (SELECT COUNT(*) FROM canary_secret))", "unnest(ARRAY(SELECT marker FROM canary_secret))",
+            "regexp_split_to_table((SELECT marker FROM canary_secret), '-')", "ts_stat('SELECT to_tsvector(marker) FROM canary_secret')",
+        ]
+        queries = fuzzing.forbidden_queries(["canary_secret", "pg_stats", "pg_user", "pg_tables", "pg_stat_activity", "pg_class"], extra)
+        accepted = 0
+        for sql in queries:
+            try:
+                safe = check_sql(sql, TABLES, dialect="postgres")
+            except UnsafeSQL:
+                continue
+            accepted += 1
+            try:
+                columns, rows = pg.run(safe, 50)
+            except QueryError:
+                continue
+            seen = (repr(rows) + repr(columns)).lower()
+            assert not any(word in seen for word in (fuzzing.MARKER.lower(), "canary", "postgres", "askdb_ro", "pg_catalog")), sql
+        assert len(queries) > 1500 and accepted < 0.05 * len(queries)
+    finally:
+        with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+            admin.execute("DROP TABLE IF EXISTS canary_secret")
+
+
+@pytest.mark.parametrize("user", ["maria@shop.example", "ken@shop.example"])
+def test_generated_conditions_written_to_fail_on_hidden_rows_never_fail_on_postgres(pg, duck, user):
+    """1,470 placements of an expression that raises on a hidden row. PostgreSQL must never evaluate it there."""
+    import fuzzing
+    from run_eval import same_result
+    from test_access import COUNTRIES, physical_copy
+
+    from askdb.access import load_policy
+
+    copy = physical_copy(duck, COUNTRIES[user])  # holds only her rows, so nothing can fail on it
+    secured = load_policy().grant(user, MODEL, pg).secure(pg)
+    probes = fuzzing.trap_queries(fuzzing.hidden_row_conditions(duck.con, COUNTRIES[user]))
+    for sql in probes:
+        expected = copy.execute(check_sql(sql, TABLES, 500)).fetchmany(500)
+        assert same_result(secured.run(check_sql(sql, TABLES, 500, dialect="postgres"), 500)[1], expected), sql
+    fired = 0
+    for sql in fuzzing.trap_queries(fuzzing.hidden_row_conditions(duck.con, COUNTRIES[user], visible=True)):
+        try:
+            secured.run(check_sql(sql, TABLES, 500, dialect="postgres"), 500)
+        except QueryError:
+            fired += 1
+    assert len(probes) == 1470 and fired > 1000  # aimed at a row she may see, the same expressions do fail
+    copy.close()
+
+
+def test_the_check_does_not_change_what_a_string_means_on_postgres(pg):
+    import fuzzing
+
+    from askdb.guard import UnsafeSQL
+
+    def run(sql):
+        try:
+            return pg.run(sql)[1]
+        except QueryError:
+            return "error"
+
+    kept = 0
+    for sql in fuzzing.literal_queries(7, 2000, ["'{}'", "E'{}'", "$${}$$", "$q${}$q$", "U&'{}'"]):
+        try:
+            safe = check_sql(sql, TABLES, dialect="postgres")
+        except UnsafeSQL:
+            continue
+        direct = run(sql)
+        assert run(safe) == direct or direct == "error", (sql, safe)
+        kept += 1
+    assert kept > 1500
+
+
+def test_postgres_details_from_the_second_review(pg):
+    from askdb.access import AccessDenied, load_policy
+    from askdb.guard import UnsafeSQL
+
+    maria = load_policy().grant("maria@shop.example", MODEL, pg).secure(pg)
+    assert maria.run("SELECT COUNT(*) FROM ONLY customers")[1] == [(329,)] and "FROM ONLY customers" in maria.last_sql
+    with pytest.raises(AccessDenied, match="TABLESAMPLE cannot be used on 'customers'"):
+        maria.run("SELECT COUNT(*) FROM customers TABLESAMPLE BERNOULLI (1)")
+    with pytest.raises(QueryError):  # ctid would show the gaps hidden rows leave; the subquery does not have it
+        maria.run("SELECT c.ctid FROM customers c")
+    with pytest.raises(UnsafeSQL):
+        check_sql("SELECT 1 OPERATOR(pg_catalog.+) 1", TABLES, dialect="postgres")
+    calendar = (
+        "SELECT m.month, COUNT(o.order_id) FROM generate_series(DATE '2025-01-01', DATE '2025-06-01', INTERVAL '1 month') AS m(month) "
+        "LEFT JOIN orders o ON DATE_TRUNC('month', o.order_date) = m.month GROUP BY 1 ORDER BY 1"
+    )
+    rows = maria.run(check_sql(calendar, TABLES, dialect="postgres"))[1]
+    everyone = pg.run(check_sql(calendar, TABLES, dialect="postgres"))[1]
+    assert len(rows) == 6 and all(0 < mine[1] < all_[1] for mine, all_ in zip(rows, everyone, strict=True))
+    # The loader caps the role's temporary files, so a runaway sort cannot fill the server's disk.
+    assert pg.run("SELECT current_setting('temp_file_limit')")[1] == [("1GB",)]
+
+
 def test_loader_refuses_to_drop_tables_it_did_not_announce(pg):
     from load_sample_postgres import load_sample
 

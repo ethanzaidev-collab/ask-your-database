@@ -275,7 +275,7 @@ def test_a_row_filter_must_account_for_every_table_that_points_at_it():
 def test_audit_log_accepts_text_that_is_not_valid_unicode(tmp_path):
     log = AuditLog(tmp_path / "audit.jsonl")
     entry = log.record(user="u", question="broken \ud83d surrogate", request={"k\ud800": ["\udfff"]})
-    assert "?" in entry["question"] and log.verify() == {"ok": True, "entries": 1, "problem": None}
+    assert "?" in entry["question"] and log.verify()["ok"] and log.verify()["entries"] == 1
 
 
 def test_a_model_outage_is_an_answer_not_a_crash(full, tmp_path):

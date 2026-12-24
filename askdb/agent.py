@@ -18,6 +18,7 @@ from .audit import AuditLog
 from .database import QueryError, as_database
 from .db import _safe_value
 from .guard import UnsafeSQL, check_sql
+from .limits import RateLimiter
 from .llm import LLM, SUMMARY_MARKER
 from .semantic import SemanticError, SemanticModel, load_model
 from .verified import VerifiedError
@@ -323,18 +324,26 @@ def ask(
     grant: Grant | None = None,
     audit: AuditLog | None = None,
     origin: str = "app",
+    limiter: RateLimiter | None = None,
 ) -> Answer:
     """Answer one question. Retries once with the error if the first try fails.
 
     ``history`` holds earlier turns of the same conversation, oldest first.
     ``grant`` limits the answer to what one user may see; its model replaces ``model``.
     ``audit`` records the question and its outcome. An answer that cannot be logged is withheld.
+    ``limiter`` caps how often one user may ask; a question over the limit is logged and not answered.
     """
     started = time.monotonic()
-    answer = _answer(question, con, llm, max_rows, max_attempts, timeout_s, model, history, grant)
+    limited = limiter is not None and not limiter.allow(grant.user if grant else None)
+    if limited:
+        answer = Answer(question, False, "Too many questions in a short time. Please wait a moment and ask again.")
+    else:
+        answer = _answer(question, con, llm, max_rows, max_attempts, timeout_s, model, history, grant)
     answer.user = grant.user if grant else None
     if audit is not None:
-        if answer.clarification:
+        if limited:
+            outcome = "limited"
+        elif answer.clarification:
             outcome = "asked"
         else:
             outcome = answer.source or ("declined" if not answer.answered and answer.error is None else "failed")

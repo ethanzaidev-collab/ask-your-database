@@ -108,10 +108,10 @@ In this demo "verified" has a concrete meaning: `tests/test_verified.py` recompu
 
 | Layer | What it stops |
 |---|---|
-| SQL check (`askdb/guard.py`) | Anything that is not a single `SELECT`: updates, deletes, DDL, multiple statements, unknown tables, system tables and schemas, file-reading functions, and functions that reveal the server, the account or its privileges. Function names are checked after parsing, so quoting or schema-qualifying a name does not hide it. A function the parser does not know is refused unless it is on a short list, because no block list keeps up with an engine's functions. A `WITH` query's name counts as a table only where SQL scoping says it is one. A missing, oversized or `LIMIT ALL` row limit is replaced with the cap. Applies to compiled and model-written SQL alike. |
+| SQL check (`askdb/guard.py`) | Anything that is not a single `SELECT`: updates, deletes, DDL, multiple statements, unknown tables, system tables and schemas, file-reading functions, and functions that reveal the server, the account or its privileges. Function names are checked after parsing, so quoting or schema-qualifying a name does not hide it. A function the parser does not know is refused unless it is on a reviewed list, because no block list keeps up with an engine's functions. The database never receives the text that was submitted: the query is written out anew from the checked syntax tree, without comments, and that text is read back and checked a second time before it runs. A `WITH` query's name counts as a table only where SQL scoping says it is one. A missing, oversized or `LIMIT ALL` row limit is replaced with the cap. Applies to compiled and model-written SQL alike. |
 | Read-only connection | DuckDB is opened read-only. On PostgreSQL the agent connects as a role that only has `SELECT` on the exposed tables, and every query runs in a `READ ONLY` transaction that is always rolled back, so nothing a query sets or changes can persist. |
 | No external access | DuckDB's file and network access is switched off. On PostgreSQL the check blocks `pg_*`, large-object, `dblink` and query-to-XML functions, `SELECT INTO`, row locks, data-modifying CTEs and the system catalogs. |
-| Resource limits | A query that runs past its time limit is stopped (an interrupt on DuckDB, `statement_timeout` on PostgreSQL). On DuckDB memory and threads are capped and the settings are locked. |
+| Resource limits | A query that runs past its time limit is stopped (an interrupt on DuckDB, `statement_timeout` on PostgreSQL). On DuckDB memory, threads and temporary files on disk are capped and the settings are locked; the PostgreSQL loader caps the role's temporary files. Each user is limited to 30 questions a minute by default (`ASKDB_RATE_LIMIT`), and a question over the limit is logged and not answered. |
 | Untrusted data stays data | Sample values shown to the model come from the database, so they are flattened to short single-line labels. Text planted in a row cannot pose as instructions. Filter values in governed requests are always quoted and escaped. |
 
 ## Access control and audit
@@ -140,22 +140,26 @@ How it is enforced:
 - **Two layers, not one.** The access wrapper keeps its own list of the tables a user may name and refuses anything else, whether or not the SQL check ran first.
 - **Row filters are fenced.** Each filtered subquery ends in `OFFSET 0`. It changes no result, but it stops PostgreSQL from evaluating the rest of the query on a hidden row before the filter removes it, where a condition written to fail on that row would give it away through the error. The price is that the database can no longer push the query's own conditions into the filtered table, which costs speed on large tables.
 - **On a large database, a filter has to be complete.** Where foreign keys are known from the schema document, a role that filters a table must also filter, deny or explicitly open every table that points at it. Otherwise the policy is rejected.
+- **What the rewrite does not understand, it refuses.** `TABLESAMPLE` or a time-travel clause on a table with rules is an error, not something to drop quietly or to apply to rows the user may not see. The rewritten text is read back before it runs, and every mention of a protected table in it has to be one the rewrite put there.
+- **A changed policy applies to the next question.** The app notices an edited policy or model file and rebuilds the rules; a policy it cannot load stops the app with a plain message instead of leaving it running on the old one.
 - **Mistakes close access, they do not open it.** An unknown user, a misspelt setting, a filter on a table that does not exist, a missing attribute or a query the rewriter cannot parse are all errors. A user without restrictions gets byte-for-byte the prompt the blind runs used, and a test checks that.
 
 The answer shows the SQL exactly as it ran, including the added rules.
 
 How it was checked: for each restricted user the tests build a second database that physically contains only that user's rows and columns, using pandas and none of the rewriting code. The same query must then return the same result on both, or fail on both. That is done for all 68 reference queries of the eval, every metric with every dimension the user may use (107, 107 and 59 combinations for the three demo users), every permitted verified query, 37 query shapes aimed at row rules (outer and anti joins that would surface hidden rows, aliases that reuse a table's name, existence probes) and 26 aimed at column rules (`SELECT *`, whole-row values, filtering or sorting by a hidden column).
 
-**Audit log.** `askdb/audit.py` appends one JSON line per question: time, user, role, question, outcome, the request, the SQL as written and as executed, row count, attempts, the reasons for any refused attempt, and duration. Result rows are never stored. Each line carries the hash of the previous one, and `python -m askdb.audit logs/audit.jsonl` verifies the chain. If an entry cannot be written, the answer is withheld. MCP calls are logged too, refused ones included. In the app, roles with `audit_log: true` can view the latest entries.
+**Audit log.** `askdb/audit.py` appends one JSON line per question: time, user, role, question, outcome, the request, the SQL as written and as executed, row count, attempts, the reasons for any refused attempt, and duration. Result rows are never stored. Each line carries the hash of the previous one, and `python -m askdb.audit logs/audit.jsonl` verifies the chain. `--checkpoint` prints the number of entries and the latest hash; kept somewhere the writer of the log cannot reach, that one line lets `--expect` show later that entries were removed from the end or that the whole log was written anew. If an entry cannot be written, the answer is withheld. MCP calls are logged too, refused ones included. In the app, roles with `audit_log: true` can view the latest entries.
 
 What this does not do:
 
 - It is enforced in the application. Everything still runs under one database account, so anyone who can reach the database directly bypasses it. For hard isolation, add the database's own row-level security underneath.
-- The fence closes the error side channel in every case the tests try, on both databases. That is evidence, not proof: timing differences are not addressed at all.
+- The fence closes the error side channel in every case the tests try: 1,470 generated placements of an expression that fails on a hidden row, for two users, on both databases. That is evidence, not proof. Timing is not measured at all; how long a filtered query takes still depends on the size of the whole table.
+- A table added to the database later is readable by every role until the policy says otherwise. Only where foreign keys are documented does the policy check catch a table that was forgotten.
 - Totals and percentages are computed over the rows a user may see. "Share of revenue" for a regional manager is a share of their region.
 - The model's behaviour under a restricted catalog has not been blind-tested. Enforcement does not depend on it; the quality of the declines does.
-- The hash chain shows edits and deletions inside the file. It cannot show a cut-off tail or a full rewrite unless the latest hash is also kept somewhere the writer cannot change.
-- Questions are stored as typed, so the log can hold personal data and needs its own retention rule. There is no rate limiting yet.
+- The hash chain shows edits and deletions inside the file. A cut-off tail or a full rewrite only shows against a checkpoint, and keeping checkpoints somewhere safe is left to whoever runs this: nothing here does it for you.
+- Questions are stored as typed, so the log can hold personal data and needs its own retention rule.
+- The rate limit lives in the memory of one process. It does not span several app instances and is no substitute for a limit at the gateway.
 
 ## A larger database: AdventureWorks
 
@@ -187,6 +191,33 @@ After the features were done, the whole codebase was read again with one questio
 - **PostgreSQL functions that run a query passed as text.** `ts_stat('SELECT ...')` executes its argument, out of sight of the SQL check and of the access rules. It was not on the block list, and no block list would have caught the next one, so unknown functions are now refused by default.
 
 The review also found and fixed: the error side channel described above (it was documented as a limit; it turned out to be closable); model-written text rendered as Markdown, where a planted database value could have produced an image link that carries data out of the browser; access rules that missed metrics on tables written in CamelCase; a loader that dropped existing tables without asking; an audit-log crash on invalid Unicode; and unpinned versions of the two libraries the security checks are built on. `tests/test_review_findings.py` has a test for each.
+
+### A second pass, by enumeration
+
+A read-through finds the mistakes its reader can imagine, and the first pass had missed things. The second pass did not rely on imagination. It walked the databases' own catalogs and generated its attacks:
+
+- **Every function both engines have** (1,166 names in DuckDB, 2,731 in PostgreSQL), called with the argument counts the catalog lists. The 433 and 274 that the check lets through were read one by one; the list is in `tests/reviewed_functions.json`, and a function that newly passes fails the test until someone has looked at it.
+- **Every way of writing a table reference** inside every query shape, under several disguises: 1,710 queries on DuckDB and 1,674 on PostgreSQL, aimed at a table the database account can read but the user may not, and at the system catalogs. Each one the check accepts is executed and its output searched for the hidden value.
+- **600 random queries** per restricted user (joins of every kind, subqueries, set operations, window functions, aliases that reuse table names), compared with a database that physically holds only that user's data.
+- **1,470 placements of an expression that fails on a hidden row**, per user and per engine.
+- **5,000 string literals** with awkward contents in every quoting style, to confirm that rewriting a query never changes what a string means.
+
+Then the fixes were taken out again one at a time, to see whether a test noticed. Every removal that opens a real hole was caught; with the first review's `WITH` bug put back, the generated queries find it in under a second. Two rules turned out to be second lines of defence whose absence no test can see: refusing a `WITH` query named like a system table, and the `OFFSET 0` fence on DuckDB, which did not need it in any placement tried (PostgreSQL does).
+
+What this pass found, all fixed:
+
+- **The database account's name.** On PostgreSQL, `SELECT user` and `SELECT system_user` are keywords, not function calls, and passed the check. They returned the name of the read-only role and how it signs in.
+- **`TABLESAMPLE` on a protected table was dropped.** The query ran without it and counted all 329 rows where a sample of 10 was asked for: a wrong answer with no warning. An older test had hidden this by sampling 100 percent.
+- **One pasted character could make the audit log look tampered with.** A question containing U+2028, which arrives with text copied from web pages, split one log line in two for the verifier. The chain then reported damage and the entry vanished from the audit view.
+- **One query could write 12 GB of temporary files** before the 20-second limit stopped it. DuckDB's spill to disk had no cap; it is now 1 GB.
+- **The check judged the syntax tree, not the text written from it.** No way through was found, but it rested on the parser library writing out exactly what it had read. Now the written text is read back and checked again.
+- **The check could crash.** `SELECT timestamp()` raised an error inside the parser library instead of a refusal. Any failure in there is now a refusal.
+- **Harmless queries were refused.** A product called `Glob (large)` looked like a call to `glob()`, because one rule searched the raw text, string contents included. And many ordinary functions (`mean`, `century`, `list_sum`, `regexp_split_to_array`) were missing from the allowed list, as was `generate_series` as a calendar table.
+- **In the app, access taken away stayed in force until a restart,** because grants were cached for the life of the process, and a misspelt policy ended in a stack trace.
+
+It also showed what the allowed list is worth. DuckDB's `stats(column)` reports the smallest and largest value stored in a table, straight past any row filter. No block list of mine had it; the default refusal did.
+
+`tests/test_fuzz.py` holds the generated tests and `tests/test_second_review.py` one test per finding. The same person still wrote the code and both reviews, so the suggestion of an outside review stands.
 
 ## What is sent to the model
 
@@ -305,11 +336,11 @@ What changes and what doesn't:
 - **The semantic model stays the same.** `semantic/shop.yml` is written once, and each compiled query is translated to the connected database with sqlglot. A test runs every metric alone and with every dimension it supports (107 combinations) on PostgreSQL and on DuckDB and requires identical results. That test caught a real bug: `QUARTER()` does not exist in PostgreSQL, so the model now uses the standard `EXTRACT(QUARTER FROM ...)`.
 - **Verified queries are translated the same way.** Each of the six runs on both databases with three sets of parameter values (for the yearly ones that includes a year with no orders) and must return the same rows.
 - **The model's saved answers carry over.** All 42 governed requests and all 8 verified requests from the blind runs are replayed on PostgreSQL and checked against the reference results.
-- **Access rules give the same view.** For each restricted demo user, every permitted metric, dimension and verified query returns the same rows on PostgreSQL as on DuckDB, and PostgreSQL-specific shapes (`row_to_json`, whole-row values, `ONLY`, `TABLESAMPLE`) cannot reach hidden rows or columns.
+- **Access rules give the same view.** For each restricted demo user, every permitted metric, dimension and verified query returns the same rows on PostgreSQL as on DuckDB, and PostgreSQL-specific shapes (`row_to_json`, whole-row values, `ONLY`, `TABLESAMPLE`, system columns such as `ctid`) cannot reach hidden rows or columns.
 - **The SQL fallback is prompted in the PostgreSQL dialect.** Its safety and plumbing are tested on PostgreSQL. Its accuracy has only been measured on DuckDB, since the blind runs used the DuckDB prompt.
 - **The database enforces the limits too.** Tests bypass the SQL check on purpose and confirm that PostgreSQL itself refuses writes, DDL and tables the role was not granted, cancels a slow query, and discards any setting a query tries to change.
 
-Connect with a role that can only `SELECT` the tables you want exposed. The agent should never use an admin account.
+Connect with a role that can only `SELECT` the tables you want exposed. The agent should never use an admin account. The loader also sets `temp_file_limit` to 1 GB on the role it creates, so a runaway sort cannot fill the server's disk; on your own role, set it yourself (it needs a superuser).
 
 ## Measuring accuracy
 
@@ -327,7 +358,7 @@ python eval/replay_eval.py eval/adventureworks_blind_run_test.json --suite adven
 python -m pytest -q
 ```
 
-391 tests: 351 run anywhere, 20 need the AdventureWorks database (one command builds it, and CI does), and 20 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+435 tests: 388 run anywhere, 20 need the AdventureWorks database (one command builds it, and CI does), and 27 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
 
 `tests/test_verified.py` covers the verified queries: the plain-Python recount of each one, 14 kinds of bad parameter value (including SQL smuggled into a number or a date), 12 ways of defining a query badly, the lookup of the closest queries, and the agent and MCP paths.
 
@@ -335,7 +366,7 @@ python -m pytest -q
 
 `tests/test_access.py` and `tests/test_audit.py` cover access control and the audit log: the comparison against physically filtered databases described above, 17 ways of writing a wrong policy, a question that claims to be the administrator, user attributes that try to inject SQL, and for the log every kind of damage (an edited line, an edit with a recomputed hash, deleted, reordered, repeated or cut lines), concurrent writers and a log that cannot be written.
 
-`tests/test_hardening.py` holds the adversarial cases: 37 bypass attempts against the SQL check (quoted and schema-qualified function names, hidden subqueries, shadowed table names, stacked statements), a runaway recursive query that must be stopped by the time limit, more than 400 malformed model replies that must never crash the agent, concurrent sessions, and a checksum on the sample data so the saved runs cannot drift silently. CI also runs `ruff check`.
+`tests/test_hardening.py` holds the adversarial cases: 37 bypass attempts against the SQL check (quoted and schema-qualified function names, hidden subqueries, shadowed table names, stacked statements), a runaway recursive query that must be stopped by the time limit, more than 400 malformed model replies that must never crash the agent, concurrent sessions, and a checksum on the sample data so the saved runs cannot drift silently. `tests/test_fuzz.py` holds the generated tests described under "A second pass, by enumeration"; their PostgreSQL twins are in `tests/test_postgres.py`. CI also runs `ruff check`.
 
 ## Adapting it to a real database
 
@@ -360,7 +391,8 @@ askdb/
   guard.py          SQL safety check
   schema.py         schema documents for a large database and the lookup of the tables a question needs
   access.py         per-user access rules, applied to every query below the agent
-  audit.py          hash-chained audit log and its verifier
+  audit.py          hash-chained audit log, its verifier and checkpoints
+  limits.py         per-user rate limit
   database.py       DuckDB and PostgreSQL backends behind one interface
   db.py             sample data, DuckDB connection and schema description
   llm.py            Anthropic, OpenAI and offline providers
@@ -368,7 +400,7 @@ app.py              Streamlit chat interface
 mcp_server.py       MCP server with verified, governed and guarded tools
 scripts/            build the DuckDB sample, build AdventureWorks, load the sample into PostgreSQL
 eval/               question set, blind-run prompt and replies, live and replay graders
-tests/              unit, verified-query, access, audit, PostgreSQL integration and adversarial tests
+tests/              unit, verified-query, access, audit, PostgreSQL integration, adversarial and generated tests
 ```
 
 ## License

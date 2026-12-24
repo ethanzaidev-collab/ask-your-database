@@ -72,6 +72,11 @@ def load_sample(
         )
         # Least privilege: the role can read these four tables and nothing else.
         cur.execute(sql.SQL("ALTER ROLE {} SET default_transaction_read_only = on").format(sql.Identifier(role)))
+        # A runaway sort or join must not fill the server's disk before the statement timeout stops it.
+        try:
+            cur.execute(sql.SQL("ALTER ROLE {} SET temp_file_limit = '1GB'").format(sql.Identifier(role)))
+        except psycopg.Error as err:  # needs a superuser; say so instead of failing the whole load
+            print(f"Note: could not cap temporary files for {role} ({str(err).strip()}). Ask an administrator to set temp_file_limit.")
         cur.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(role)))
         cur.execute(
             sql.SQL("GRANT SELECT ON {} TO {}").format(

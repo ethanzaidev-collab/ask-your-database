@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import random
 import tempfile
 from datetime import date, timedelta
@@ -128,13 +129,19 @@ def build_sample_db(
 
 
 def connect_readonly(path: Path | str = DEFAULT_DB) -> duckdb.DuckDBPyConnection:
-    """Open the database read-only, with file and network access switched off."""
+    """Open the database read-only, with file and network access switched off and resources capped.
+
+    A query that needs more than the memory limit spills to temporary files beside the database.
+    Left uncapped, one runaway join wrote 12 GB there before the 20-second limit stopped it, so the
+    spill is capped too (DUCKDB_TEMP_LIMIT, default 1GB); a query that needs more fails instead.
+    """
     return duckdb.connect(
         str(path),
         read_only=True,
         config={
             "enable_external_access": "false",
-            "memory_limit": "1GB",
+            "memory_limit": os.environ.get("DUCKDB_MEMORY_LIMIT") or "1GB",
+            "max_temp_directory_size": os.environ.get("DUCKDB_TEMP_LIMIT") or "1GB",
             "threads": "2",
             "lock_configuration": "true",  # queries cannot change these settings
         },

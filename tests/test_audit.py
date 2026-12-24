@@ -50,14 +50,20 @@ def lines(log):
     return log.path.read_text().splitlines()
 
 
+def core(log):
+    """The verdict without the checkpoint, which differs from run to run."""
+    result = log.verify()
+    return {key: result[key] for key in ("ok", "entries", "problem")}
+
+
 # --- the chain -----------------------------------------------------------------------------------
 
 def test_entries_are_chained_and_verify(log):
-    assert log.verify() == {"ok": True, "entries": 0, "problem": None} and log.read() == []
+    assert core(log) == {"ok": True, "entries": 0, "problem": None} and log.read() == []
     first = log.record(user="a", question="one")
     second = log.record(user="b", question="two")
     assert first["prev"] == GENESIS and second["prev"] == first["hash"] and len(first["hash"]) == 64
-    assert log.verify() == {"ok": True, "entries": 2, "problem": None}
+    assert core(log) == {"ok": True, "entries": 2, "problem": None}
     assert [e["question"] for e in log.read()] == ["one", "two"] and log.read(1)[0]["user"] == "b"
     assert datetime.fromisoformat(first["at"]).utcoffset().total_seconds() == 0
 
@@ -72,7 +78,7 @@ def test_an_edited_line_is_detected(log):
     rows = fill(log)
     rows[2] = rows[2].replace("question 2", "question 9")
     log.path.write_text("\n".join(rows) + "\n")
-    assert log.verify() == {"ok": False, "entries": 2, "problem": "line 3 was changed after it was written"}
+    assert core(log) == {"ok": False, "entries": 2, "problem": "line 3 was changed after it was written"}
 
 
 def test_an_edit_with_a_recomputed_hash_still_breaks_the_next_line(log):
@@ -106,11 +112,14 @@ def test_other_damage_is_detected(log, damage, problem):
     assert not result["ok"] and result["problem"] == problem
 
 
-def test_a_cut_off_tail_is_the_known_limit(log):
-    """Documented in the module: a shorter chain is still a valid chain. Keep the latest hash elsewhere."""
+def test_a_cut_off_tail_passes_the_chain_check_and_fails_against_a_checkpoint(log):
+    """A shorter chain is still a valid chain, so the chain alone cannot show it. A checkpoint kept elsewhere can."""
     rows = fill(log)
+    checkpoint = log.verify()["checkpoint"]
+    assert checkpoint.startswith(f"{len(rows)}:") and log.verify(checkpoint)["ok"]
     log.path.write_text("\n".join(rows[:3]) + "\n")
-    assert log.verify() == {"ok": True, "entries": 3, "problem": None}
+    assert core(log) == {"ok": True, "entries": 3, "problem": None}
+    assert log.verify(checkpoint)["problem"] == f"the log has 3 entries but the checkpoint was taken at {len(rows)}: entries are missing from the end"
 
 
 def test_writing_continues_after_a_damaged_last_line_and_the_damage_stays_visible(log):
@@ -133,7 +142,7 @@ def test_concurrent_writers_keep_one_valid_chain(log):
         thread.start()
     for thread in threads:
         thread.join()
-    assert log.verify() == {"ok": True, "entries": 200, "problem": None}
+    assert core(log) == {"ok": True, "entries": 200, "problem": None}
 
 
 def test_values_are_made_plain_and_long_text_is_cut(log):

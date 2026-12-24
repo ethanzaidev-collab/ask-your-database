@@ -20,11 +20,14 @@ from askdb.access import AccessDenied, load_policy
 from askdb.audit import open_audit
 from askdb.database import open_database
 from askdb.guard import UnsafeSQL, check_sql
+from askdb.limits import limiter_from_env
 from askdb.semantic import SemanticError, load_model
 from askdb.verified import VerifiedError
 
 mcp = MCPServer("ask-your-database")
 MAX_ROWS = 200
+LIMITER = limiter_from_env()  # per user, for this server process; ASKDB_RATE_LIMIT=off disables it
+TOO_MANY = "Rate limit: too many requests in a short time. Wait a moment and try again."
 
 
 def _context():
@@ -44,9 +47,12 @@ def _context():
 def _record(tool: str, grant, started: float, result, label=None, sql=None, request=None):
     """Write the call to the audit log. A call that cannot be logged returns an error instead of its result."""
     error = result.get("error") if isinstance(result, dict) else None
-    if isinstance(result, str) and result.startswith("Access denied"):
+    if isinstance(result, str) and result.startswith(("Access denied", "Rate limit")):
         error = result
-    outcome = "answered" if not error else "denied" if error.startswith("Access denied") else "failed"
+    if not error:
+        outcome = "answered"
+    else:
+        outcome = "denied" if error.startswith("Access denied") else "limited" if error.startswith("Rate limit") else "failed"
     try:
         open_audit().record(
             user=grant.user if grant else os.environ.get("ASKDB_USER"),
@@ -72,6 +78,8 @@ def _serve(tool: str, build, request: dict | None = None) -> dict:
     Every call is logged, whatever its outcome: a refused request is as much a part of the record as an answer.
     """
     started = time.monotonic()
+    if LIMITER is not None and not LIMITER.allow(os.environ.get("ASKDB_USER")):
+        return _record(tool, None, started, {"error": TOO_MANY}, request=request)
     try:
         db, model, grant = _context()
     except AccessDenied as err:
@@ -99,6 +107,9 @@ def _serve(tool: str, build, request: dict | None = None) -> dict:
 def _describe(tool: str, render) -> str:
     """Text for the server's user: the catalog, the verified queries or the schema. Only refusals are logged."""
     started = time.monotonic()
+    if LIMITER is not None and not LIMITER.allow(os.environ.get("ASKDB_USER")):
+        logged = _record(tool, None, started, TOO_MANY)
+        return logged if isinstance(logged, str) else logged["error"]
     try:
         db, model, _ = _context()
     except AccessDenied as err:

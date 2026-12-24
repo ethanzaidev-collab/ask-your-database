@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pandas as pd
 import streamlit as st
 
@@ -10,8 +13,9 @@ from askdb.agent import MAX_HISTORY_TURNS, Answer, ask, turn_from
 from askdb.audit import open_audit
 from askdb.database import open_database
 from askdb.display import plain
+from askdb.limits import limiter_from_env
 from askdb.llm import OfflineDemoLLM, get_llm
-from askdb.semantic import load_model
+from askdb.semantic import DEFAULT_MODEL, load_model
 
 SAMPLE_QUESTIONS = [
     "Show monthly revenue for 2025",
@@ -24,16 +28,42 @@ SAMPLE_QUESTIONS = [
 st.set_page_config(page_title="Ask Your Database", page_icon="📊", layout="centered")
 
 
+def rules_stamp() -> tuple:
+    """Changes whenever the semantic model, the access policy or a file beside them is edited.
+
+    The rules are cached under this value, so taking a column or a role away from someone takes
+    effect on their next question, not at the next restart.
+    """
+    folder = Path(os.environ.get("SEMANTIC_MODEL") or DEFAULT_MODEL).resolve().parent
+    files = [f for f in folder.iterdir() if f.is_file()] if folder.is_dir() else []
+    if os.environ.get("ACCESS_POLICY"):
+        files.append(Path(os.environ["ACCESS_POLICY"]))
+    return tuple(sorted((str(f), f.stat().st_mtime_ns) for f in files if f.exists()))
+
+
 @st.cache_resource
-def load_resources():
+def load_services():
+    return open_database(), get_llm(), open_audit(), limiter_from_env()
+
+
+@st.cache_resource(max_entries=2)
+def load_rules(stamp: tuple):
     model = load_model()
-    return open_database(), get_llm(), model, load_policy(model=model), open_audit()
+    return model, load_policy(model=model)
 
 
-@st.cache_resource
-def grant_for(user: str):
-    database, _, model, policy, _ = load_resources()
+@st.cache_resource(max_entries=64)
+def grant_for(user: str, stamp: tuple):
+    database = load_services()[0]
+    model, policy = load_rules(stamp)
     return policy.grant(user, model, database)
+
+
+def stop_with(problem: Exception) -> None:
+    """A wrong policy or an unreachable database must stop the app, not leave it running without rules."""
+    st.error("Ask Your Database is not set up correctly, so it is not answering questions.")
+    st.code(f"{type(problem).__name__}: {problem}")
+    st.stop()
 
 
 def styled(frame: pd.DataFrame):
@@ -89,7 +119,12 @@ def render(answer: Answer, index: int, live: bool) -> None:
             st.caption(f"Fixed automatically after {answer.attempts - 1} failed attempt(s).")
 
 
-database, llm, model, policy, audit = load_resources()
+stamp = rules_stamp()
+try:
+    database, llm, audit, limiter = load_services()
+    model, policy = load_rules(stamp)
+except Exception as problem:  # noqa: BLE001 - whatever went wrong at start-up, the answer is the same page
+    stop_with(problem)
 st.session_state.setdefault("history", [])
 history: list[tuple[str, Answer]] = st.session_state.history
 grant = None
@@ -106,7 +141,10 @@ with st.sidebar:
             # Another user's answers must never carry over into this user's conversation.
             st.session_state.user = user
             history.clear()
-        grant = grant_for(user)
+        try:
+            grant = grant_for(user, stamp)
+        except Exception as problem:  # noqa: BLE001 - no grant, no answers
+            stop_with(problem)
         st.caption(f"Role: {grant.role}. {grant.description}")
         for note in grant.notes:
             st.caption(f"• {note}")
@@ -126,6 +164,9 @@ if grant is not None and grant.audit_log and st.sidebar.checkbox("Show audit log
     status = f"{check['entries']} entries, chain intact" if check["ok"] else f"chain broken: {check['problem']}"
     st.subheader("Audit log")
     st.caption(f"Latest entries ({status}). Result rows are never stored.")
+    if check["ok"]:
+        st.caption("Checkpoint, to keep outside this system; a later check against it shows a shortened or rewritten log:")
+        st.code(check["checkpoint"], language=None)
     fields = ("at", "user", "role", "outcome", "row_count", "question")
     st.dataframe(
         pd.DataFrame([{key: entry.get(key) for key in fields} for entry in reversed(audit.read(15))], columns=fields),
@@ -148,6 +189,6 @@ if question:
         st.markdown(plain(question))
     with st.chat_message("assistant"), st.spinner("Working on it..."):
         earlier = [turn_from(answer) for _, answer in history][-MAX_HISTORY_TURNS:]
-        result = ask(question, database.session(), llm, model=model, history=earlier, grant=grant, audit=audit)
+        result = ask(question, database.session(), llm, model=model, history=earlier, grant=grant, audit=audit, limiter=limiter)
     history.append((question, result))
     st.rerun()

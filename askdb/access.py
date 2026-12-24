@@ -23,7 +23,7 @@ from sqlglot.errors import SqlglotError
 
 from . import db as _duck
 from .database import Database, QueryError
-from .guard import visible_ctes
+from .guard import makes_rows_from_arguments, visible_ctes
 from .semantic import SemanticError, SemanticModel, _literal
 
 DEFAULT_POLICY = Path(__file__).resolve().parent.parent / "semantic" / "access.yml"
@@ -31,6 +31,10 @@ ATTRIBUTE = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 _ROLE_KEYS = {"description", "row_filters", "deny_tables", "deny_columns", "open_tables", "free_sql", "audit_log"}
 _USER_KEYS = {"role", "attributes"}
 _TOP_KEYS = {"version", "default_user", "roles", "users"}
+# What may hang off a table reference and how the rewrite treats it. Anything else attached to a
+# protected table (TABLESAMPLE, a time-travel clause, ...) is refused: dropping it silently would
+# answer a different question, and carrying it inside would apply it to rows the user may not see.
+_CARRIED = {"this", "alias", "db", "catalog", "joins", "pivots", "laterals", "only"}
 
 
 class PolicyError(ValueError):
@@ -322,23 +326,36 @@ def secure_sql(sql: str, grant: Grant, dialect: str, known: set[str] | None = No
     the filter removed it: a condition written to fail on such a row would then reveal it through
     the error. ``known`` is the set of tables this user may name at all; anything else is refused
     here as well, independently of the SQL check that normally runs first.
+
+    The text that comes out is read back before it is returned. Every mention of a protected table
+    in it has to be one this function put there, inside one of its own subqueries; if the count is
+    off, the query is refused instead of run.
     """
     if not grant.rules and not grant.denied_tables:
         return sql
     try:
-        tree = sqlglot.parse_one(sql, read=dialect)
-    except SqlglotError as err:
+        return _secured(sql, grant, dialect, known)
+    except AccessDenied:
+        raise
+    except Exception as err:  # noqa: BLE001 - if the rewrite fails for any reason, the query does not run
         raise AccessDenied("the query could not be read, so the access rules cannot be applied") from err
+
+
+def _secured(sql: str, grant: Grant, dialect: str, known: set[str] | None) -> str:
+    tree = sqlglot.parse_one(sql, read=dialect)
     protected = set(grant.rules) | grant.denied_tables
     for cte in tree.find_all(exp.CTE):
         if cte.alias_or_name.lower() in protected:
             raise AccessDenied("a query may not reuse the name of a protected table")
 
     ours: set[int] = set()  # table references inside the subqueries added here
+    expected: dict[str, int] = {}  # how often each protected table must appear in the finished query
     for table in list(tree.find_all(exp.Table)):
         name = table.name.lower()
         if name and name in visible_ctes(table):
             continue  # a WITH query of the statement itself, not a table
+        if makes_rows_from_arguments(table):
+            continue  # generate_series(...) and the like read no table
         if isinstance(table.this, exp.Func) or not name:
             raise AccessDenied("table functions are not available under access rules")
         if name in grant.denied_tables or (known is not None and name not in known):
@@ -346,8 +363,18 @@ def secure_sql(sql: str, grant: Grant, dialect: str, known: set[str] | None = No
         rule = grant.rules.get(name)
         if rule is None:
             continue
+        extra = sorted(key for key, value in table.args.items() if value and key not in _CARRIED)
+        if extra:
+            what = "TABLESAMPLE" if extra == ["sample"] else ", ".join(extra)
+            raise AccessDenied(
+                f"{what} cannot be used on '{table.name}', which has access rules for this user. "
+                "To take a sample, sort by RANDOM() and use LIMIT."
+            )
         selected = [exp.column(c, quoted=True) for c in rule.columns] if rule.columns else [exp.Star()]
-        inner = exp.select(*selected).from_(exp.to_table(name))
+        source = exp.to_table(name)
+        if table.args.get("only"):
+            source.set("only", True)  # FROM ONLY t: leave out child tables, as the query asked
+        inner = exp.select(*selected).from_(source)
         for predicate in rule.predicates:
             inner = inner.where(predicate.copy())
         if rule.predicates:
@@ -361,12 +388,25 @@ def secure_sql(sql: str, grant: Grant, dialect: str, known: set[str] | None = No
                 wrapped.set(part, table.args[part])
         table.replace(wrapped)
         ours |= {id(t) for t in inner.find_all(exp.Table)}
+        for inside in inner.find_all(exp.Table):
+            if inside.name.lower() in protected:
+                expected[inside.name.lower()] = expected.get(inside.name.lower(), 0) + 1
 
     # Fail closed: if any protected table is still referenced directly, refuse to run the query.
     for table in tree.find_all(exp.Table):
         if table.name.lower() in protected and id(table) not in ours:
             raise AccessDenied("the access rules could not be applied to this query")
-    return tree.sql(dialect=dialect)
+    written = tree.sql(dialect=dialect, comments=False)
+    # And once more on the text itself, which is what the database will be given.
+    again = sqlglot.parse_one(written, read=dialect)
+    found: dict[str, int] = {}
+    for table in again.find_all(exp.Table):
+        name = table.name.lower()
+        if name in protected and name not in visible_ctes(table):
+            found[name] = found.get(name, 0) + 1
+    if found != expected:
+        raise AccessDenied("the access rules could not be applied to this query")
+    return written
 
 
 class SecuredDatabase:
