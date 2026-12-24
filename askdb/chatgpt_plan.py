@@ -10,8 +10,10 @@ agent of your ChatGPT account (you name and approve it in the browser) and, if y
 it send model requests that count against your plan. Requests go to the public Responses API with
 a short-lived token; nothing here touches ChatGPT's private endpoints or another tool's login.
 
-This flow is for an app a person runs for themselves, on their own machine or server. OpenAI asks
-anyone offering plan usage in a paid or remotely hosted app to apply first; for those, use an API key.
+This flow is for an app a person runs for themselves, on their own machine. OpenAI's Sign in with
+ChatGPT Terms (https://openai.com/policies/sign-in-with-chatgpt-terms/) apply to it: a sign-in may
+only serve the person who signed in, tokens stay on that person's machine, and automated runs need
+their express go-ahead. A shared or hosted deployment needs an API key, or OpenAI's approval.
 
 The credentials are kept in ~/.config/ask-your-database/chatgpt.json (ASKDB_CHATGPT_HOME moves it),
 readable by the owner only. Treat that file like a password.
@@ -57,15 +59,15 @@ _SIGN_IN_AGAIN = {
     "refresh_token_invalidated", "refresh_token_reused",
 }
 USAGE_URL = "https://chatgpt.com/settings/usage"
-_TOKEN_REFUSED = {"http_401", "subscription_sharing_invalid_user"}
-_TRY_LATER = {"http_503", "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable"}
+_TRY_LATER = {"subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable"}
+_SIGN_IN_REFUSED = "ChatGPT did not accept the saved sign-in. Run: python -m askdb.chatgpt_plan login"
 USAGE_HINT = f"Manage usage in your ChatGPT settings: {USAGE_URL}"
 _MESSAGES = {
     "subscription_sharing_usage_limit_exceeded": f"Usage limit reached. Review your plan or this app's limit in ChatGPT settings: {USAGE_URL}",
     "subscription_sharing_user_not_eligible": "ChatGPT plan usage is not available for this account or workspace. Use an API key instead.",
     "subscription_sharing_usage_unavailable": "ChatGPT plan usage could not be checked just now. Please try again shortly.",
     "subscription_sharing_user_unavailable": "ChatGPT plan usage could not be checked just now. Please try again shortly.",
-    "subscription_sharing_invalid_user": "ChatGPT did not accept the saved sign-in. Run: python -m askdb.chatgpt_plan login",
+    "subscription_sharing_invalid_user": _SIGN_IN_REFUSED,
     "subscription_sharing_unsupported_capability": "ChatGPT plan usage does not support this request or model. See: python -m askdb.chatgpt_plan models",
 }
 
@@ -84,9 +86,9 @@ class Endpoints:
 class PlanError(RuntimeError):
     """A request on the ChatGPT plan failed. ``user_message`` is safe and useful to show as it is."""
 
-    def __init__(self, message: str, code: str | None = None) -> None:
+    def __init__(self, message: str, code: str | None = None, status: int | None = None) -> None:
         super().__init__(message)
-        self.code, self.user_message = code, message
+        self.code, self.status, self.user_message = code, status, message
 
 
 class NotSignedIn(PlanError):
@@ -281,6 +283,8 @@ def login(
     url = f"{endpoints.authorize}?{urllib.parse.urlencode(query)}"
 
     try:
+        say(f"{APP_NAME} will receive your ChatGPT name, email and an account id, to show who is signed in,")
+        say(f"and keeps them with the sign-in in {store.path} on this computer only.\n")
         say("Continue with ChatGPT in your browser. If it does not open, visit:\n")
         say(url + "\n")
         with contextlib.suppress(Exception):
@@ -461,10 +465,12 @@ class ChatGPTPlanLLM:
             try:
                 return self._stream(body, access_token(self.store, self.endpoints, force=renewed))
             except PlanError as err:
-                if err.code in _TOKEN_REFUSED and not renewed:
-                    renewed = True  # the token may have been revoked or replaced elsewhere: get a new one, once
+                # A refused token comes back as HTTP 401 whatever code the body carries (the public API
+                # answers "invalid_api_key"), so go by the status. Get a new token once, then stop.
+                if (err.status == 401 or err.code == "subscription_sharing_invalid_user") and not renewed:
+                    renewed = True
                     continue
-                if err.code in _TRY_LATER and wait is not None:
+                if (err.status == 503 or err.code in _TRY_LATER) and wait is not None:
                     time.sleep(wait)
                     continue
                 raise
@@ -503,7 +509,8 @@ class ChatGPTPlanLLM:
             except ValueError:
                 detail = {}
             code = _error_code(detail) or f"http_{err.code}"
-            raise PlanError(_MESSAGES.get(code, f"ChatGPT plan usage refused the request (HTTP {err.code} {code[:60]})."), code) from None
+            fallback = _SIGN_IN_REFUSED if err.code == 401 else f"ChatGPT plan usage refused the request (HTTP {err.code} {code[:60]})."
+            raise PlanError(_MESSAGES.get(code, fallback), code, err.code) from None
         except (urllib.error.URLError, TimeoutError, OSError) as err:
             raise PlanError(f"OpenAI could not be reached ({type(err).__name__}).") from None
         raise PlanError("The reply was cut off before it was complete. Please try again.", "interrupted")

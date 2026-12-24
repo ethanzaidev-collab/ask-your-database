@@ -194,11 +194,17 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--split", choices=("dev", "test", "all"), default="all")
     parser.add_argument("--suite", choices=tuple(SUITES), default="shop")
+    parser.add_argument("--use-chatgpt-plan", action="store_true", help="run this batch on the signed-in ChatGPT plan")
     args = parser.parse_args()
     con, model = open_suite(args.suite)
     llm = get_llm()
     if isinstance(llm, OfflineDemoLLM):
         print("No API key found. The eval needs a real model; set ANTHROPIC_API_KEY or OPENAI_API_KEY.")
+        return 1
+    if type(llm).__name__ == "ChatGPTPlanLLM" and not args.use_chatgpt_plan:
+        # A batch of questions is an automated run, and it draws on a personal plan: that needs the
+        # account holder's express go-ahead, not a provider picked up automatically.
+        print("This would run the whole eval on your ChatGPT plan. Pass --use-chatgpt-plan to do that on purpose, or set an API key.")
         return 1
     results = []
     for case in load_cases(args.split, args.suite):

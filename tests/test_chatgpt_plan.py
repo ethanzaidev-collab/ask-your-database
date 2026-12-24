@@ -147,7 +147,8 @@ class FakeOpenAI:
                         fake.failures += 1
                         count = fake.failures
                     if fake.mode == "http401" or (fake.mode == "http401_once" and count == 1) or self.headers.get("Authorization") != f"Bearer {fake.access}":
-                        return self.send_json(401, {"detail": "not accepted"})
+                        # the shape the public API really answers with (seen with a made-up token)
+                        return self.send_json(401, {"error": {"code": "invalid_api_key", "message": "Incorrect API key provided", "type": "invalid_request_error"}})
                     if fake.mode == "http503_twice" and count <= 2:
                         return self.send_json(503, {"error": {"code": "subscription_sharing_usage_unavailable"}})
                     if fake.mode == "http429":
@@ -382,8 +383,9 @@ def test_a_refused_token_is_replaced_once_and_no_more(fake, store):
     assert llm.complete("s", "u") == "Hello."
     assert len([r for r in fake.token_requests if r["grant_type"] == "refresh_token"]) == 1
     fake.mode = "http401"
-    with pytest.raises(plan.PlanError, match="HTTP 401"):
+    with pytest.raises(plan.PlanError, match="did not accept the saved sign-in") as caught:
         llm.complete("s", "u")
+    assert caught.value.status == 401 and "tokens" in store.load()  # one refusal is not proof of revocation: keep them
     assert len([r for r in fake.token_requests if r["grant_type"] == "refresh_token"]) == 2  # one more try, then it stops
 
 

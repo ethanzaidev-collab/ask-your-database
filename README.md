@@ -321,10 +321,12 @@ How it is built (`askdb/chatgpt_plan.py`):
 
 What to know before relying on it:
 
-- It is for the person running the app, on their own machine or server, with their own ChatGPT account. OpenAI asks anyone who wants to offer plan usage in a paid or remotely hosted app to apply first. For a team deployment, use an API key.
-- OpenAI describes the feature as a preview, and whether an account may use it depends on its plan and workspace policy.
+- **OpenAI's [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) apply,** to whoever maintains an app with this feature and by using it. The ones that shape this project: a sign-in may only serve the person who signed in, never other people's questions; no rotating or pooling accounts to stretch a limit; tokens stay on that person's own machine; plan usage must cost the user nothing extra; and automated or background runs need the user's express go-ahead, which is why the eval runner refuses to use a plan unless told to.
+- **So it is for one person on their own machine.** The demo's user switcher is one person trying four roles. Putting one sign-in behind a deployment that other people use is exactly what the terms rule out: that needs an API key, or OpenAI's approval for a hosted app.
+- OpenAI describes the feature as a preview. Its user-facing page names Go, Plus, Pro and Business plans; its developer article names Plus and Pro. The sign-in tells you whether yours qualifies.
 - The accuracy figures below were measured with Claude through the API. No model reached through a ChatGPT plan has been evaluated.
-- Requests are made under your ChatGPT account, so that account's data controls apply to them, not an API organisation's.
+- OpenAI states that plan usage gives the app no access to your ChatGPT conversations or memories. Its pages on this feature do not say how these requests are retained or used, so check your account's data settings before asking about anything sensitive.
+- This project is not affiliated with or endorsed by OpenAI.
 
 ### MCP server
 
