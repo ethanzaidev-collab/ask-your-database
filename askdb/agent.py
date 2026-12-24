@@ -189,6 +189,8 @@ def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple]) -
         text = llm.complete(SUMMARY_SYSTEM, prompt).strip()
     except Exception:  # A failed summary should not hide a good result.
         text = ""
+    # Summaries are shown as plain text, so emphasis marks would appear as literal asterisks.
+    text = text.replace("**", "").replace("`", "")
     return text or f"Returned {len(rows)} row(s)."
 
 

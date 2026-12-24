@@ -318,13 +318,16 @@ How it is built (`askdb/chatgpt_plan.py`):
 - **The identity is verified, not assumed.** The ID token's signature is checked against OpenAI's published keys, together with its issuer, audience, expiry and the nonce of this attempt. An answer for another attempt or another registration saves nothing.
 - **Credentials stay on your machine,** in `~/.config/ask-your-database/chatgpt.json`, readable by the owner only and written atomically. Refresh tokens are single-use, so renewals are serialised and the replacement is saved before anything else. Tokens never appear in errors or in the audit log.
 - **Only a completed reply counts.** A stream that fails or stops early is an error, not a partial answer. A used-up limit is reported in plain words with the link to ChatGPT's usage settings, and is not retried.
+- **It does not default to the most expensive model.** The service lists the flagship first, and that one draws on a plan several times faster than the tiers below it. Without `CHATGPT_MODEL`, the newest middle-tier model the account lists is used.
+
+Checked against the real service on 24 December 2026: registration and sign-in, the identity check against OpenAI's live keys, the model list, and questions answered through the agent and the app on four of the listed models. Token renewal follows the documentation and is covered by the stand-in tests.
 
 What to know before relying on it:
 
 - **OpenAI's [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) apply,** to whoever maintains an app with this feature and by using it. The ones that shape this project: a sign-in may only serve the person who signed in, never other people's questions; no rotating or pooling accounts to stretch a limit; tokens stay on that person's own machine; plan usage must cost the user nothing extra; and automated or background runs need the user's express go-ahead, which is why the eval runner refuses to use a plan unless told to.
 - **So it is for one person on their own machine.** The demo's user switcher is one person trying four roles. Putting one sign-in behind a deployment that other people use is exactly what the terms rule out: that needs an API key, or OpenAI's approval for a hosted app.
 - OpenAI describes the feature as a preview. Its user-facing page names Go, Plus, Pro and Business plans; its developer article names Plus and Pro. The sign-in tells you whether yours qualifies.
-- The accuracy figures below were measured with Claude through the API. No model reached through a ChatGPT plan has been evaluated.
+- The accuracy figures below were measured with Claude through the API. No model reached through a ChatGPT plan has been evaluated: a dozen live questions all came back answered, which shows the plumbing works, not how accurate the answers are.
 - OpenAI states that plan usage gives the app no access to your ChatGPT conversations or memories. Its pages on this feature do not say how these requests are retained or used, so check your account's data settings before asking about anything sensitive.
 - This project is not affiliated with or endorsed by OpenAI.
 
@@ -383,7 +386,7 @@ python eval/replay_eval.py eval/adventureworks_blind_run_test.json --suite adven
 python -m pytest -q
 ```
 
-469 tests: 422 run anywhere, 20 need the AdventureWorks database (one command builds it, and CI does), and 27 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
+471 tests: 424 run anywhere, 20 need the AdventureWorks database (one command builds it, and CI does), and 27 are PostgreSQL integration tests that run when `ASKDB_TEST_PG_DSN` is set (CI runs them against PostgreSQL 17). They cover the semantic compiler (every metric with every dimension it claims to support, and 15 kinds of invalid request), translation to PostgreSQL and result parity between the two databases, the SQL check for both dialects, time and resource limits, hostile data values, the agent loop, conversation history, clarifying questions, the MCP tools, the grader and offline mode. They use a scripted stand-in for the model, so they need no API key.
 
 `tests/test_verified.py` covers the verified queries: the plain-Python recount of each one, 14 kinds of bad parameter value (including SQL smuggled into a number or a date), 12 ways of defining a query badly, the lookup of the closest queries, and the agent and MCP paths.
 

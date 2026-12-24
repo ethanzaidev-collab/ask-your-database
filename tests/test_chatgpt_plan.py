@@ -427,6 +427,21 @@ def test_a_question_is_answered_on_the_plan(fake, store, con):
     assert all(r["body"]["store"] is False and r["body"]["stream"] is True for r in fake.responses_requests)
 
 
+def test_default_model_is_a_middle_tier_not_the_flagship_listed_first():
+    listed = ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-luna"]  # as the service listed them
+    assert plan.default_model(listed) == "gpt-6.2-sol"
+    assert plan.default_model(["gpt-7-astra", "gpt-6.1-terra", "gpt-6-luna"]) == "gpt-6.1-terra"
+    assert plan.default_model(["model-a", "model-b"]) == "model-a"  # unknown names: the first one
+
+
+def test_emphasis_marks_in_a_summary_are_not_shown_as_asterisks(fake, store, con):
+    """Seen with the real service: two of four models wrote **bold** numbers, which plain text shows as asterisks."""
+    sign_in(fake, store)
+    fake.reply = lambda body: "Total was **20,000** orders in `2025`." if body["instructions"].startswith("[summary]") else json.dumps({"semantic": {"metrics": ["order_count"]}})
+    answer = ask("How many orders are there?", con.cursor(), plan.ChatGPTPlanLLM("model-a", store, fake.endpoints))
+    assert answer.summary == "Total was 20,000 orders in 2025."
+
+
 def test_a_used_up_plan_is_explained_and_no_token_is_written_anywhere(fake, store, con, tmp_path):
     sign_in(fake, store)
     tokens = store.load()["tokens"]

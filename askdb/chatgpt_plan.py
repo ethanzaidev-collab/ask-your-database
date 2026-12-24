@@ -60,6 +60,7 @@ _SIGN_IN_AGAIN = {
 }
 USAGE_URL = "https://chatgpt.com/settings/usage"
 _TRY_LATER = {"subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable"}
+_DEFAULT_TIERS = ("-sol", "-terra")  # middle tiers of the current model family, in order of preference
 _SIGN_IN_REFUSED = "ChatGPT did not accept the saved sign-in. Run: python -m askdb.chatgpt_plan login"
 USAGE_HINT = f"Manage usage in your ChatGPT settings: {USAGE_URL}"
 _MESSAGES = {
@@ -420,6 +421,20 @@ def models(store: Store | None = None, endpoints: Endpoints | None = None) -> li
     return [str(e.get("slug") or e.get("id")) for e in listed if e.get("slug") or e.get("id")]
 
 
+def default_model(available: list[str]) -> str:
+    """The model to use when none was chosen: the newest middle tier, not the first one listed.
+
+    The list starts with the flagship, which draws on a plan several times faster than the tiers
+    below it. Picking a metric from a catalog does not need it, and this is someone's own allowance.
+    CHATGPT_MODEL overrides the choice.
+    """
+    for tier in _DEFAULT_TIERS:
+        for name in available:
+            if name.endswith(tier):
+                return name
+    return available[0]
+
+
 # --- the model provider ------------------------------------------------------------------------------
 
 class ChatGPTPlanLLM:
@@ -442,7 +457,7 @@ class ChatGPTPlanLLM:
                     available = models(self.store, self.endpoints)
                     if not available:
                         raise PlanError("This ChatGPT account lists no model for plan usage. Set CHATGPT_MODEL.")
-                    saved = available[0]
+                    saved = default_model(available)
                     with self.store.lock():
                         record = self.store.load()
                         record["model"] = saved
