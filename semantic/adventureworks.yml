@@ -1,0 +1,123 @@
+# Semantic model for AdventureWorks, Microsoft's sample company database (68 tables).
+# Build the database first:  python scripts/build_adventureworks.py
+# Use it with:               SEMANTIC_MODEL=semantic/adventureworks.yml DUCKDB_PATH=data/adventureworks.duckdb
+#
+# The catalog below is deliberately small: the sales, purchasing, production and headcount figures
+# a company would agree on first. Everything else in the 68 tables is reached through the SQL
+# fallback, with the table lookup in askdb/schema.py choosing which tables to show.
+version: 1
+model: adventureworks
+dialect: duckdb
+
+# Tables, columns, keys and Microsoft's descriptions, written by scripts/build_adventureworks.py.
+schema_docs: adventureworks.schema.json
+
+# The sample data ends in mid-2025; the latest order date stands in for today.
+reference_date: "SELECT CAST(MAX(OrderDate) AS DATE) FROM SalesOrderHeader"
+
+rules:
+  - Sales revenue is the sum of sales order line totals, before tax and freight (SalesOrderDetail.LineTotal; per order this equals SalesOrderHeader.SubTotal). Total due adds tax and freight.
+  - Every sales order in this database has shipped, so sales metrics apply no status filter.
+  - An online order was placed by the customer directly (OnlineOrderFlag true). Every other order was entered by a sales person for a reseller store.
+  - A month or quarter named without a year means the most recent one on or before the reference date.
+  - 'The column SalesTerritory."Group" is a reserved word and must be written in double quotes.'
+  - 'A dimension is empty (NULL) for rows that have no match, for example products that belong to no category. A question about "each category" or "each store" is about the rows that have one: add a filter with the operator "not_null" (it takes no value) to leave the empty group out. The operator "is_null" selects only that group.'
+
+# Many-to-one joins, from the detail table to the table it looks up. "left: true" marks an
+# optional lookup: rows without a match are kept (grouped under NULL) so totals do not shrink.
+joins:
+  - {from: SalesOrderDetail, to: SalesOrderHeader, "on": "SalesOrderDetail.SalesOrderID = SalesOrderHeader.SalesOrderID"}
+  - {from: SalesOrderDetail, to: Product, "on": "SalesOrderDetail.ProductID = Product.ProductID"}
+  - {from: Product, to: ProductSubcategory, "on": "Product.ProductSubcategoryID = ProductSubcategory.ProductSubcategoryID", left: true}
+  - {from: ProductSubcategory, to: ProductCategory, "on": "ProductSubcategory.ProductCategoryID = ProductCategory.ProductCategoryID"}
+  - {from: SalesOrderHeader, to: SalesTerritory, "on": "SalesOrderHeader.TerritoryID = SalesTerritory.TerritoryID", left: true}
+  - {from: SalesOrderHeader, to: Customer, "on": "SalesOrderHeader.CustomerID = Customer.CustomerID"}
+  - {from: Customer, to: Store, "on": "Customer.StoreID = Store.BusinessEntityID", left: true}
+  - {from: PurchaseOrderHeader, to: Vendor, "on": "PurchaseOrderHeader.VendorID = Vendor.BusinessEntityID"}
+  - {from: WorkOrder, to: Product, "on": "WorkOrder.ProductID = Product.ProductID"}
+  - {from: WorkOrder, to: ScrapReason, "on": "WorkOrder.ScrapReasonID = ScrapReason.ScrapReasonID", left: true}
+  - {from: EmployeeDepartmentHistory, to: Department, "on": "EmployeeDepartmentHistory.DepartmentID = Department.DepartmentID"}
+
+dimensions:
+  order_date: {table: SalesOrderHeader, sql: "CAST(SalesOrderHeader.OrderDate AS DATE)", description: Day the sales order was placed.}
+  order_month: {table: SalesOrderHeader, sql: "CAST(DATE_TRUNC('month', SalesOrderHeader.OrderDate) AS DATE)", description: Month the sales order was placed (first day of the month).}
+  order_quarter: {table: SalesOrderHeader, sql: "EXTRACT(QUARTER FROM SalesOrderHeader.OrderDate)", description: Quarter of the year the sales order was placed (1 to 4).}
+  order_year: {table: SalesOrderHeader, sql: "EXTRACT(YEAR FROM SalesOrderHeader.OrderDate)", description: Year the sales order was placed (a number).}
+  sales_channel: {table: SalesOrderHeader, sql: "CASE WHEN SalesOrderHeader.OnlineOrderFlag THEN 'Online' ELSE 'Reseller' END", description: "How the order was placed: Online or Reseller."}
+  territory: {table: SalesTerritory, sql: SalesTerritory.Name, description: "Sales territory name, such as Northwest, Canada or Germany."}
+  territory_group: {table: SalesTerritory, sql: 'SalesTerritory."Group"', description: "Group of territories: North America, Europe or Pacific."}
+  territory_country: {table: SalesTerritory, sql: SalesTerritory.CountryRegionCode, description: Two-letter country code of the sales territory.}
+  store_name: {table: Store, sql: Store.Name, description: Name of the reseller store that bought. Empty for individual customers.}
+  product_name: {table: Product, sql: Product.Name, description: Product name.}
+  product_color: {table: Product, sql: Product.Color, description: Product color. Empty when none is recorded.}
+  product_subcategory: {table: ProductSubcategory, sql: ProductSubcategory.Name, description: "Product subcategory, such as Mountain Bikes or Helmets."}
+  product_category: {table: ProductCategory, sql: ProductCategory.Name, description: "Product category: Bikes, Components, Clothing or Accessories."}
+  vendor_name: {table: Vendor, sql: Vendor.Name, description: Vendor (supplier) name.}
+  purchase_order_year: {table: PurchaseOrderHeader, sql: "EXTRACT(YEAR FROM PurchaseOrderHeader.OrderDate)", description: Year the purchase order was placed (a number).}
+  scrap_reason: {table: ScrapReason, sql: ScrapReason.Name, description: Why manufactured units were scrapped. Empty when nothing was scrapped.}
+  department: {table: Department, sql: Department.Name, description: Department name.}
+  department_group: {table: Department, sql: Department.GroupName, description: Group of departments.}
+  gender: {table: Employee, sql: Employee.Gender, description: "Employee gender code: M or F."}
+  job_title: {table: Employee, sql: Employee.JobTitle, description: Employee job title.}
+
+metrics:
+  revenue:
+    description: Sales revenue before tax and freight (sum of sales order line totals).
+    synonyms: [sales, sales revenue, turnover]
+    base: SalesOrderDetail
+    sql: "SUM(SalesOrderDetail.LineTotal)"
+  units_sold:
+    description: Units sold on sales orders.
+    synonyms: [quantity sold, items sold]
+    base: SalesOrderDetail
+    sql: "SUM(SalesOrderDetail.OrderQty)"
+  order_count:
+    description: Number of sales orders.
+    synonyms: [orders, sales orders]
+    base: SalesOrderHeader
+    sql: "COUNT(*)"
+  total_due:
+    description: Sales order totals including tax and freight.
+    base: SalesOrderHeader
+    sql: "SUM(SalesOrderHeader.TotalDue)"
+  average_order_value:
+    description: Sales revenue before tax and freight, divided by the number of sales orders.
+    synonyms: [AOV, average basket]
+    base: SalesOrderHeader
+    sql: "SUM(SalesOrderHeader.SubTotal) / COUNT(*)"
+  ordering_customers:
+    description: Distinct customers who placed at least one sales order.
+    synonyms: [active customers, buyers]
+    base: SalesOrderHeader
+    sql: "COUNT(DISTINCT SalesOrderHeader.CustomerID)"
+  customer_count:
+    description: Number of customers on record, whether or not they have ordered.
+    base: Customer
+    sql: "COUNT(*)"
+  product_count:
+    description: Number of products on record, sold or not.
+    base: Product
+    sql: "COUNT(*)"
+  purchase_spend:
+    description: Purchase order totals including tax and freight, any status.
+    synonyms: [purchasing spend, purchase order value]
+    base: PurchaseOrderHeader
+    sql: "SUM(PurchaseOrderHeader.TotalDue)"
+  purchase_order_count:
+    description: Number of purchase orders, any status.
+    base: PurchaseOrderHeader
+    sql: "COUNT(*)"
+  scrapped_units:
+    description: Units scrapped in manufacturing work orders.
+    synonyms: [scrap, scrapped quantity]
+    base: WorkOrder
+    sql: "SUM(WorkOrder.ScrappedQty)"
+  employee_count:
+    description: Number of employees.
+    synonyms: [headcount, staff]
+    base: Employee
+    sql: "COUNT(*)"
+  department_headcount:
+    description: Employees currently assigned to a department (assignments without an end date).
+    base: EmployeeDepartmentHistory
+    sql: "COUNT(*) FILTER (WHERE EmployeeDepartmentHistory.EndDate IS NULL)"

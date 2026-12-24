@@ -186,7 +186,7 @@ def as_database(target: Any) -> Database:
 
 
 def open_database() -> Database:
-    """DATABASE_URL=postgresql://... selects PostgreSQL; otherwise the bundled DuckDB sample."""
+    """DATABASE_URL=postgresql://... selects PostgreSQL, DUCKDB_PATH a DuckDB file; otherwise the bundled sample."""
     try:
         from dotenv import load_dotenv
 
@@ -199,6 +199,11 @@ def open_database() -> Database:
     if url:
         # Never fall back to the sample silently: the user believes they are on their own data.
         raise ValueError("DATABASE_URL must start with postgresql:// (leave it unset for the DuckDB sample)")
+    path = os.environ.get("DUCKDB_PATH", "")
+    if path:
+        if not os.path.exists(path):
+            raise ValueError(f"DUCKDB_PATH points to {path}, which does not exist")
+        return DuckDBDatabase(_duck.connect_readonly(path))
     if not _duck.DEFAULT_DB.exists():
         _duck.build_sample_db()
     return DuckDBDatabase(_duck.connect_readonly(_duck.DEFAULT_DB))

@@ -6,6 +6,9 @@ model: shop
 # The SQL below is written once, in this dialect, and translated to the connected database.
 dialect: duckdb
 
+# Who may see what in this database. Enforced by askdb/access.py.
+access_policy: access.yml
+
 # "Now" for relative periods such as "last month". The sample data ends in 2025,
 # so the latest order date stands in for today. On live data use CURRENT_DATE.
 reference_date: "SELECT MAX(order_date) FROM orders"

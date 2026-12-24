@@ -16,10 +16,11 @@ from typing import Any
 
 import yaml
 
+from .schema import SchemaDocs
 from .verified import VerifiedLibrary
 
 DEFAULT_MODEL = Path(__file__).resolve().parent.parent / "semantic" / "shop.yml"
-OPERATORS = ("=", "!=", ">", ">=", "<", "<=", "in", "between")
+OPERATORS = ("=", "!=", ">", ">=", "<", "<=", "in", "between", "is_null", "not_null")
 MAX_LIMIT = 200
 
 
@@ -71,8 +72,9 @@ def _names(value: Any, label: str) -> list[str]:
 
 
 class SemanticModel:
-    def __init__(self, data: dict[str, Any]) -> None:
+    def __init__(self, data: dict[str, Any], base: Path | None = None) -> None:
         self.data = data
+        self.base = base  # the folder of the model file; other files it names are found from here
         self.name = str(data.get("model", "model"))
         self.rules = [str(r) for r in data.get("rules", [])]
         self.reference_sql = data.get("reference_date")
@@ -93,13 +95,25 @@ class SemanticModel:
             for name, m in data.get("metrics", {}).items()
         }
         self.verified = VerifiedLibrary(data.get("verified_queries"), self.dialect)
-        self._parents: dict[str, list[tuple[str, str]]] = {}
+        # Table names are matched in lower case; SQL is written with the names as given.
+        self._parents: dict[str, list[tuple[str, str, bool]]] = {}
         for join in data.get("joins", []):
-            self._parents.setdefault(join["from"], []).append((join["to"], join["on"]))
+            step = (join["to"], join["on"], bool(join.get("left", False)))
+            self._parents.setdefault(join["from"].lower(), []).append(step)
+        # A large database names a schema document; the agent then shows only the tables a question needs.
+        self.schema_docs: SchemaDocs | None = None
+        if data.get("schema_docs"):
+            self.schema_docs = SchemaDocs.from_file((base or DEFAULT_MODEL.parent) / str(data["schema_docs"]))
+            entries = [
+                (" ".join([m.name.replace("_", " "), m.description, *m.synonyms]), {m.base, *m.tables})
+                for m in self.metrics.values()
+            ]
+            entries += [(f"{d.name.replace('_', ' ')} {d.description}", {d.table}) for d in self.dimensions.values()]
+            self.schema_docs.link_catalog(entries)
 
     @classmethod
     def from_file(cls, path: Path | str = DEFAULT_MODEL) -> SemanticModel:
-        return cls(yaml.safe_load(Path(path).read_text()))
+        return cls(yaml.safe_load(Path(path).read_text()), Path(path).resolve().parent)
 
     def restricted(
         self,
@@ -115,19 +129,28 @@ class SemanticModel:
         data["rules"] = [r for r in data.get("rules", []) if not any(m in str(r) for m in mentions)]
         for key, hidden in (("metrics", metrics), ("dimensions", dimensions), ("verified_queries", verified)):
             data[key] = {name: item for name, item in (data.get(key) or {}).items() if name not in hidden}
-        data["joins"] = [j for j in data.get("joins", []) if j["from"] not in tables and j["to"] not in tables]
-        return SemanticModel(data)
+        gone = {t.lower() for t in tables}
+        data["joins"] = [
+            j for j in data.get("joins", []) if j["from"].lower() not in gone and j["to"].lower() not in gone
+        ]
+        return SemanticModel(data, self.base)
 
-    def _paths(self, base: str) -> dict[str, list[tuple[str, str]]]:
-        """Join steps from ``base`` to every table reachable through many-to-one joins."""
-        paths: dict[str, list[tuple[str, str]]] = {base: []}
-        queue = deque([base])
+    def _paths(self, base: str) -> dict[str, list[tuple[str, str, bool]]]:
+        """Join steps from ``base`` to every table reachable through many-to-one joins.
+
+        Keys are lower-case table names. Each step is (table, condition, left): once a path
+        passes an optional lookup (a LEFT join), every later step on it is a LEFT join too,
+        so a row with no match is kept instead of silently dropped from the totals.
+        """
+        paths: dict[str, list[tuple[str, str, bool]]] = {base.lower(): []}
+        queue = deque([base.lower()])
         while queue:
             table = queue.popleft()
-            for parent, on in self._parents.get(table, []):
-                if parent not in paths:
-                    paths[parent] = paths[table] + [(parent, on)]
-                    queue.append(parent)
+            optional = bool(paths[table]) and paths[table][-1][2]
+            for parent, on, left in self._parents.get(table, []):
+                if parent.lower() not in paths:
+                    paths[parent.lower()] = paths[table] + [(parent, on, left or optional)]
+                    queue.append(parent.lower())
         return paths
 
     def reference_date(self, con: Any) -> str | None:
@@ -140,7 +163,7 @@ class SemanticModel:
 
     def dimensions_for(self, metric: str) -> list[str]:
         reachable = self._paths(self.metrics[metric].base)
-        return [d.name for d in self.dimensions.values() if d.table in reachable]
+        return [d.name for d in self.dimensions.values() if d.table.lower() in reachable]
 
     def catalog_text(self) -> str:
         """The catalog as the model sees it."""
@@ -208,7 +231,9 @@ class SemanticModel:
             if op not in OPERATORS:
                 raise SemanticError(f"unknown filter operator {op!r}. Use one of: {', '.join(OPERATORS)}")
             value = item.get("value")
-            if op == "in":
+            if op in ("is_null", "not_null"):
+                where.append(f"{dim.sql} IS {'NOT ' if op == 'not_null' else ''}NULL")
+            elif op == "in":
                 if not isinstance(value, list) or not value:
                     raise SemanticError('"in" needs a non-empty list of values')
                 where.append(f"{dim.sql} IN ({', '.join(_literal(v) for v in value)})")
@@ -221,17 +246,17 @@ class SemanticModel:
             needed.setdefault(dim.table, dim.name)
 
         joins: list[str] = []
-        joined = {base}
+        joined = {base.lower()}
         for table in sorted(needed):
-            if table not in paths:
+            if table.lower() not in paths:
                 raise SemanticError(
                     f"'{needed[table]}' cannot be used with {', '.join(metric_names)}: "
                     f"there is no join path from {base} to {table}"
                 )
-            for parent, on in paths[table]:
-                if parent not in joined:
-                    joined.add(parent)
-                    joins.append(f"JOIN {parent} ON {on}")
+            for parent, on, left in paths[table.lower()]:
+                if parent.lower() not in joined:
+                    joined.add(parent.lower())
+                    joins.append(f"{'LEFT JOIN' if left else 'JOIN'} {parent} ON {on}")
 
         select = [f"{d.sql} AS {d.name}" for d in dims] + [f"{m.sql} AS {m.name}" for m in metrics]
         parts = ["SELECT " + ", ".join(select), f"FROM {base}", *joins]

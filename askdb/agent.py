@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import json
 import time
+
+import sqlglot
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -78,6 +82,7 @@ class Answer:
     executed_sql: str | None = None  # the query after the user's access rules were applied, when that changed it
     user: str | None = None  # who asked, when the question was asked under an access grant
     rejections: list[str] = field(default_factory=list)  # why earlier attempts at this question were refused
+    tables_shown: list[str] = field(default_factory=list)  # on a large database: the tables whose columns the model saw
 
 
 @dataclass
@@ -133,6 +138,9 @@ def tidy_value(value: Any) -> Any:
     return float(number.quantize(step, rounding=ROUND_HALF_UP))
 
 
+_ANSWER_KEYS = ("verified", "semantic", "sql", "clarify")
+
+
 def parse_plan(raw: str) -> dict[str, Any]:
     """Pull the JSON object out of a model reply (tolerates code fences)."""
     start, end = raw.find("{"), raw.rfind("}")
@@ -142,7 +150,7 @@ def parse_plan(raw: str) -> dict[str, Any]:
         plan = json.loads(raw[start : end + 1])
     except json.JSONDecodeError as err:
         raise ValueError(f"reply was not valid JSON: {err}") from err
-    if not isinstance(plan, dict) or not any(key in plan for key in ("verified", "semantic", "sql", "clarify")):
+    if not isinstance(plan, dict) or not any(key in plan for key in (*_ANSWER_KEYS, "tables")):
         raise ValueError('reply JSON needs a "verified", "semantic", "sql" or "clarify" key')
     return plan
 
@@ -219,6 +227,49 @@ def verified_reference(model: SemanticModel, dialect: str, question: str, histor
     return model.verified.reference_text(text, dialect)
 
 
+def _tables_of(turn: Turn, model: SemanticModel) -> list[str]:
+    """Tables behind an earlier answer, so a follow-up is shown the same ones."""
+    try:
+        plan = json.loads(turn.detail)
+        if plan.get("sql"):
+            sql = plan["sql"]
+        elif plan.get("semantic"):
+            sql = model.compile(plan["semantic"])
+        elif plan.get("verified"):
+            sql = model.verified.render(plan["verified"])[1]
+        else:
+            return []
+        return [t.name for t in sqlglot.parse_one(sql, read=model.dialect).find_all(exp.Table) if t.name]
+    except (ValueError, TypeError, AttributeError, SqlglotError):
+        return []
+
+
+def schema_section(
+    con: Any,
+    model: SemanticModel,
+    question: str,
+    history: list[Turn] | None = None,
+    extra: list[str] | tuple[str, ...] = (),
+) -> tuple[str, list[str]]:
+    """The schema part of the prompt, and the tables it shows in full.
+
+    A small database is described whole. A model with a schema document gets a list of every
+    table and the columns of the ones this question most likely needs, plus any in ``extra``.
+    """
+    db = as_database(con)
+    docs = model.schema_docs
+    if docs is None:
+        return f"Schema (for the SQL fallback):\n{db.schema_text()}", []
+    grant = getattr(db, "grant", None)
+    hidden = grant.denied_tables if grant else frozenset()
+    hidden_columns = grant.denied_columns if grant else frozenset()
+    profile = docs.profile(db)
+    text = f"{history[-1].question} {question}" if history else question
+    earlier = _tables_of(history[-1], model) if history and history[-1].kind == "answered" else []
+    shown = docs.select(text, profile, extra=[*extra, *earlier], hidden=hidden)
+    return docs.prompt_text(shown, profile, hidden, hidden_columns), shown
+
+
 def build_prompt(
     con: Any,
     model: SemanticModel,
@@ -226,13 +277,14 @@ def build_prompt(
     feedback: str = "",
     history: list[Turn] | None = None,
     note: str = "",
+    schema: str | None = None,
 ) -> str:
     """The user message sent to the model for one question."""
     db = as_database(con)
     parts = [f"Governed catalog:\n{model.catalog_text()}"]
     if model.verified:
         parts.append(model.verified.list_text(question))
-    parts.append(f"Schema (for the SQL fallback):\n{db.schema_text()}")
+    parts.append(schema if schema is not None else schema_section(db, model, question, history)[0])
     reference = model.reference_date(db)
     if reference:
         parts.append(f"Reference date: {reference} (treat this as today for relative periods).")
@@ -324,13 +376,29 @@ def _answer(
     feedback = ""
     last_sql: str | None = None
     last_error: str | None = None
+    docs = model.schema_docs
+    extra: list[str] = []  # tables the model asked to see in full
+    shown: list[str] = []
+
+    def reply() -> dict[str, Any]:
+        schema, shown[:] = schema_section(db, model, question, history, extra)
+        return parse_plan(llm.complete(system, build_prompt(db, model, question, feedback, history, note, schema)))
 
     for attempt in range(1, max_attempts + 1):
         if last_error:
             rejections.append(last_error)  # why the previous attempt was refused
-        raw = llm.complete(system, build_prompt(db, model, question, feedback, history, note))
         try:
-            plan = parse_plan(raw)
+            plan = reply()
+            if not any(key in plan for key in _ANSWER_KEYS):
+                # {"tables": [...]}: the model wants the columns of tables that were only listed by name.
+                hidden = grant.denied_tables if grant is not None else frozenset()
+                wanted = docs.known(plan["tables"], hidden) if docs is not None and not extra else []
+                if not wanted:
+                    raise ValueError("no further tables can be shown; answer with what you have, or decline")
+                extra.extend(wanted)
+                plan = reply()  # one more look, with those tables included; it does not use up an attempt
+                if not any(key in plan for key in _ANSWER_KEYS):
+                    raise ValueError("the tables you asked for are shown now; answer, or decline")
         except ValueError as err:
             last_error = str(err)
             feedback = f"\nYour previous reply was rejected: {err}. Reply with JSON only.\n"
@@ -344,7 +412,14 @@ def _answer(
             options = [str(o) for o in (plan.get("options") or []) if isinstance(o, (str, int, float))][:4]
             text = _one_line(plan["clarify"])
             return Answer(
-                question, False, text, clarification=text, options=options, attempts=attempt, rejections=rejections
+                question,
+                False,
+                text,
+                clarification=text,
+                options=options,
+                attempts=attempt,
+                rejections=rejections,
+                tables_shown=list(shown),
             )
 
         request = plan.get("semantic")
@@ -366,7 +441,9 @@ def _answer(
                     raise AccessDenied("free-form SQL is not available to this user")
             else:
                 reason = plan.get("reason") or "This question can't be answered from the available data."
-                return Answer(question, False, str(reason), attempts=attempt, rejections=rejections)
+                return Answer(
+                    question, False, str(reason), attempts=attempt, rejections=rejections, tables_shown=list(shown)
+                )
             # Verified and governed SQL is written in the model's dialect and translated; model SQL is already native.
             written_in = None if source == "sql" else model.dialect
             safe_sql = check_sql(last_sql, allowed, max_rows, dialect=db.dialect, read=written_in)
@@ -413,6 +490,7 @@ def _answer(
             attempts=attempt,
             executed_sql=executed if executed and executed != safe_sql else None,
             rejections=rejections,
+            tables_shown=list(shown),
         )
 
     limited = grant is not None and grant.restricted
@@ -426,4 +504,5 @@ def _answer(
         attempts=max_attempts,
         error=last_error,
         rejections=rejections,
+        tables_shown=list(shown),
     )

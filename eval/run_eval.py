@@ -1,6 +1,6 @@
 """Measure answer accuracy against a fixed test set.
 
-    python eval/run_eval.py [--split dev|test|all]
+    python eval/run_eval.py [--split dev|test|all] [--suite shop|adventureworks]
 
 A question passes when the agent's rows match the reference query's rows:
 row order and column order are ignored, numbers match within half a cent, and
@@ -21,17 +21,42 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import sqlglot  # noqa: E402
+from sqlglot import exp  # noqa: E402
+
 from askdb.agent import Turn, ask, turn_from  # noqa: E402
 from askdb.db import DEFAULT_DB, build_sample_db, connect_readonly  # noqa: E402
 from askdb.llm import OfflineDemoLLM, get_llm  # noqa: E402
+from askdb.semantic import load_model  # noqa: E402
 
 TOLERANCE = 0.0051  # half a cent: a rounded and an unrounded value still match
 TIERS = ("easy", "medium", "hard", "refuse", "followup", "relative", "clarify", "verified")
 
 
-def load_cases(split: str = "all") -> list[dict]:
-    cases = json.loads((ROOT / "eval" / "questions.json").read_text())
+# Each suite is a database, its semantic model and its questions.
+SUITES = {
+    "shop": {"questions": "questions.json", "db": DEFAULT_DB, "model": None},
+    "adventureworks": {
+        "questions": "adventureworks_questions.json",
+        "db": ROOT / "data" / "adventureworks.duckdb",
+        "model": ROOT / "semantic" / "adventureworks.yml",
+    },
+}
+
+
+def load_cases(split: str = "all", suite: str = "shop") -> list[dict]:
+    cases = json.loads((ROOT / "eval" / SUITES[suite]["questions"]).read_text())
     return [c for c in cases if split == "all" or c["split"] == split]
+
+
+def open_suite(suite: str = "shop"):
+    """A read-only connection to the suite's database, and its semantic model."""
+    path = SUITES[suite]["db"]
+    if suite == "shop" and not path.exists():
+        build_sample_db()
+    if not path.exists():
+        raise SystemExit(f"{path} is missing. Build it with: python scripts/build_adventureworks.py")
+    return connect_readonly(path), load_model(SUITES[suite]["model"])
 
 
 def _canon(row) -> list[tuple[str, object]]:
@@ -95,7 +120,7 @@ def matches_reference(rows, gold) -> bool:
     )
 
 
-def case_history(case: dict, con) -> list[Turn]:
+def case_history(case: dict, con, model=None) -> list[Turn]:
     """Rebuild the earlier turns of a follow-up case by replaying its scripted replies."""
     turns: list[Turn] = []
     for step in case.get("history", []):
@@ -104,9 +129,20 @@ def case_history(case: dict, con) -> list[Turn]:
             def complete(self, system: str, user: str, reply=step["reply"]) -> str:
                 return "" if system.startswith("[summary]") else json.dumps(reply)
 
-        answer = ask(step["question"], con.cursor(), Scripted(), max_attempts=1, history=turns)
+        answer = ask(step["question"], con.cursor(), Scripted(), max_attempts=1, model=model, history=turns)
         turns.append(turn_from(answer))
     return turns
+
+
+def used_unseen_table(answer) -> str | None:
+    """On a large database: a table the model's own SQL uses although it was never shown its columns."""
+    if answer.source != "sql" or not answer.tables_shown:
+        return None
+    shown = {t.lower() for t in answer.tables_shown}
+    for table in sqlglot.parse_one(answer.sql).find_all(exp.Table):
+        if table.name and table.name.lower() not in shown:
+            return table.name
+    return None
 
 
 def grade(case: dict, answer, con) -> bool:
@@ -115,7 +151,8 @@ def grade(case: dict, answer, con) -> bool:
     if case.get("expect_refusal"):
         return not answer.answered and answer.error is None and not answer.clarification
     gold = con.execute(case["gold_sql"]).fetchall()
-    return answer.answered and matches_reference(answer.rows, gold)
+    # A right answer built on columns the model was not shown is a guess, or a leak in the test: it fails.
+    return answer.answered and matches_reference(answer.rows, gold) and used_unseen_table(answer) is None
 
 
 def report(results: list[tuple[dict, object, bool]]) -> int:
@@ -130,6 +167,8 @@ def report(results: list[tuple[dict, object, bool]]) -> int:
             print(f"      sql: {answer.sql}")
             if answer.error:
                 print(f"      error: {answer.error}")
+            if answer.answered and used_unseen_table(answer):
+                print(f"      used a table whose columns were not shown: {used_unseen_table(answer)}")
     print()
     for tier in TIERS:
         rows = [ok for case, _, ok in results if case["tier"] == tier]
@@ -149,17 +188,16 @@ def report(results: list[tuple[dict, object, bool]]) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--split", choices=("dev", "test", "all"), default="all")
+    parser.add_argument("--suite", choices=tuple(SUITES), default="shop")
     args = parser.parse_args()
-    if not DEFAULT_DB.exists():
-        build_sample_db()
-    con = connect_readonly(DEFAULT_DB)
+    con, model = open_suite(args.suite)
     llm = get_llm()
     if isinstance(llm, OfflineDemoLLM):
         print("No API key found. The eval needs a real model; set ANTHROPIC_API_KEY or OPENAI_API_KEY.")
         return 1
     results = []
-    for case in load_cases(args.split):
-        answer = ask(case["question"], con.cursor(), llm, history=case_history(case, con))
+    for case in load_cases(args.split, args.suite):
+        answer = ask(case["question"], con.cursor(), llm, model=model, history=case_history(case, con, model))
         results.append((case, answer, grade(case, answer, con)))
     report(results)
     print(f"  model: {getattr(llm, 'model', 'unknown')}")

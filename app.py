@@ -25,7 +25,8 @@ st.set_page_config(page_title="Ask Your Database", page_icon="📊", layout="cen
 
 @st.cache_resource
 def load_resources():
-    return open_database(), get_llm(), load_model(), load_policy(), open_audit()
+    model = load_model()
+    return open_database(), get_llm(), model, load_policy(model=model), open_audit()
 
 
 @st.cache_resource

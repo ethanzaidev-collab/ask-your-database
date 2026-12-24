@@ -205,9 +205,9 @@ class AccessPolicy:
             for parent, steps in model._paths(child).items():
                 if parent == child or parent not in own:
                     continue
-                first_parent, first_on = steps[0]
+                first_parent, first_on, _ = steps[0]
                 lookup = exp.select("1").from_(first_parent)
-                for table, on in steps[1:]:
+                for table, on, _ in steps[1:]:
                     lookup = lookup.join(table, on=on, dialect=model.dialect)
                 lookup = lookup.where(first_on, dialect=model.dialect)
                 for condition in own[parent]:
@@ -389,11 +389,22 @@ class SecuredDatabase:
         self.inner.close()
 
 
-def load_policy(path: Path | str | None = None) -> AccessPolicy | None:
-    """The policy at ``path``, or the one named by ACCESS_POLICY, or the sample. None if there is no file."""
-    chosen = path or os.environ.get("ACCESS_POLICY") or DEFAULT_POLICY
+def load_policy(path: Path | str | None = None, model: SemanticModel | None = None) -> AccessPolicy | None:
+    """The policy at ``path``, or the one named by ACCESS_POLICY, or the one the semantic model names.
+
+    Returns None when the model names no policy: that database then has no per-user rules.
+    A policy that was asked for but cannot be found is an error, never a reason to run without one.
+    """
+    chosen = path or os.environ.get("ACCESS_POLICY")
+    if not chosen:
+        if model is None:
+            from .semantic import load_model
+
+            model = load_model()
+        named = model.data.get("access_policy")
+        if not named:
+            return None
+        chosen = (model.base or DEFAULT_POLICY.parent) / str(named)
     if not Path(chosen).exists():
-        if path or os.environ.get("ACCESS_POLICY"):
-            raise PolicyError(f"access policy not found: {chosen}")  # asked for explicitly: never run without it
-        return None
+        raise PolicyError(f"access policy not found: {chosen}")
     return AccessPolicy.from_file(chosen)

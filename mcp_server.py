@@ -29,7 +29,8 @@ MAX_ROWS = 200
 
 def _context():
     """The database and catalog as the server's user may see them. Raises AccessDenied for an unknown user."""
-    database, model, policy = open_database(), load_model(), load_policy()
+    database, model = open_database(), load_model()
+    policy = load_policy(model=model)
     if policy is None:
         return database, model, None
     try:
