@@ -49,6 +49,8 @@ h1 {{ letter-spacing: -0.015em; padding-bottom: 0.2rem !important; }}
 [class*="st-key-source-verified-"] p {{ color: {PROVENANCE["verified"]}; }}
 [class*="st-key-source-governed-"] p {{ color: {PROVENANCE["governed"]}; }}
 [class*="st-key-source-sql-"] p {{ color: {PROVENANCE["sql"]}; }}
+[class*="st-key-cut-"] [data-testid="stCaptionContainer"] {{ opacity: 1; }}
+[class*="st-key-cut-"] p {{ font-size: 0.92rem; font-weight: 600; color: {INK}; }}
 [class*="st-key-answer-"] [data-testid="stMarkdownContainer"] > p {{ font-size: 1.06rem; line-height: 1.55; }}
 [data-testid="stMetric"] {{ padding: 0.5rem 0 0.25rem; }}
 [class*="st-key-answer-"] [data-testid="stMetricValue"] p {{ font-size: inherit; line-height: inherit; }}
@@ -161,12 +163,18 @@ def render(answer: Answer, index: int, live: bool) -> None:
                 st.caption(SOURCE_NOTES.get(source, SOURCE_NOTES["sql"]))
         st.markdown(plain(answer.summary))
         frame = pd.DataFrame(answer.display_rows, columns=answer.columns)
+        if answer.truncated:
+            with st.container(key=f"cut-{index}"):
+                st.caption(
+                    f"Incomplete: these are the first {len(frame):,} rows of a longer result. "
+                    "Ask for a total, a shorter period or a top-N to see all of it."
+                )
         if len(frame) == 1 and len(frame.columns) <= 4:
             # One row is a handful of figures, not a table.
             for column, cell in zip(frame.columns, st.columns(len(frame.columns)), strict=True):
                 cell.metric(label_of(column), figure_of(frame[column].iloc[0], column))
         else:
-            if answer.chart:
+            if answer.chart and not answer.truncated:  # a chart of the first rows would read as the whole picture
                 st.altair_chart(chart_of(frame, answer.chart), theme=None, width="stretch")
             labels = {column: st.column_config.Column(label_of(column)) for column in frame.columns}
             st.dataframe(styled(frame), hide_index=True, width="stretch", column_config=labels)

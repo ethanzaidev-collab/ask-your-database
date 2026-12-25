@@ -23,6 +23,8 @@ The rule down the left of each answer is its source: green for a verified query,
 
 The numbers on screen were checked against the database with queries written separately from the agent: the lowest and highest month of 2025, the January, November and December figures of 2024 and that revenue rose every month between them, the repeat rate and its two counts, the median of 888.73, and Maria's channel totals.
 
+The end card says 495 automated tests, which was the count on the day of recording. The suite has 514 since 25 December 2026; the film was not recorded again for that.
+
 ## If you record it again
 
 - Use a real model (an API key, or `python -m askdb.chatgpt_plan login`), not offline mode, and say on the end card which model it was.

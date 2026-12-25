@@ -85,26 +85,47 @@ class PostgresDatabase:
 
         self._psycopg, self._sql = psycopg, sql
         self.schema = schema
+        self._dsn = dsn
         self.conn = psycopg.connect(dsn, autocommit=True)
         self._lock = threading.Lock()
 
     def _execute(self, query: Any, params: Any = None, max_rows: int = 200, timeout_s: float = 20.0):
+        """Run one query in a read-only transaction that is always rolled back.
+
+        The app keeps one connection for as long as it runs, and connections do not last: the server
+        restarts, fails over, or drops one that sat idle. A lost connection is replaced here. If it is
+        found dead before the caller's query was sent, the query goes out once more on the new one.
+        A connection lost while the query was running fails that query, which is not sent twice;
+        the next one connects again.
+        """
         sql = self._sql
-        with self._lock, self.conn.cursor() as cur:
-            try:
-                cur.execute("BEGIN TRANSACTION READ ONLY")
-                cur.execute(sql.SQL("SET LOCAL statement_timeout = {}").format(sql.Literal(int(timeout_s * 1000))))
-                cur.execute(sql.SQL("SET LOCAL search_path = {}").format(sql.Identifier(self.schema)))
-                cur.execute(query, params)
-                if cur.description is None:
-                    raise QueryError("the statement did not return rows")
-                return [d.name for d in cur.description], cur.fetchmany(max_rows)
-            except self._psycopg.Error as err:
-                raise QueryError(str(err).strip()) from err
-            finally:
-                # Always roll back: nothing a query sets or changes outlives it.
-                with contextlib.suppress(self._psycopg.Error):
-                    cur.execute("ROLLBACK")
+        with self._lock:
+            for last_try in (False, True):
+                if self.conn.closed:
+                    try:
+                        self.conn = self._psycopg.connect(self._dsn, autocommit=True)
+                    except self._psycopg.Error as err:
+                        raise QueryError(f"could not connect to the database: {str(err).strip()}") from err
+                sent = False
+                try:
+                    with self.conn.cursor() as cur:
+                        try:
+                            cur.execute("BEGIN TRANSACTION READ ONLY")
+                            cur.execute(sql.SQL("SET LOCAL statement_timeout = {}").format(sql.Literal(int(timeout_s * 1000))))
+                            cur.execute(sql.SQL("SET LOCAL search_path = {}").format(sql.Identifier(self.schema)))
+                            sent = True
+                            cur.execute(query, params)
+                            if cur.description is None:
+                                raise QueryError("the statement did not return rows")
+                            return [d.name for d in cur.description], cur.fetchmany(max_rows)
+                        finally:
+                            # Always roll back: nothing a query sets or changes outlives it.
+                            with contextlib.suppress(self._psycopg.Error):
+                                cur.execute("ROLLBACK")
+                except self._psycopg.Error as err:
+                    if self.conn.closed and not sent and not last_try:
+                        continue
+                    raise QueryError(str(err).strip()) from err
 
     def run(self, sql: str, max_rows: int = 200, timeout_s: float = 20.0) -> tuple[list[str], list[tuple]]:
         return self._execute(sql, None, max_rows, timeout_s)

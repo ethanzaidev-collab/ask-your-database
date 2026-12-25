@@ -67,6 +67,7 @@ Use only the rows you are given. Do not mention SQL, tables or columns.
 """
 
 MAX_HISTORY_TURNS = 6
+DATABASE_UNAVAILABLE = "The database could not be read, so this question was not answered. Please try again in a moment."
 
 
 @dataclass
@@ -92,6 +93,8 @@ class Answer:
     rejections: list[str] = field(default_factory=list)  # why earlier attempts at this question were refused
     # On a database with a schema document: the tables whose columns the model saw. None on a small database.
     tables_shown: list[str] | None = None
+    # True when the result had more rows than the cap and only the first ones are in ``rows``.
+    truncated: bool = False
 
 
 @dataclass
@@ -104,6 +107,7 @@ class Turn:
     columns: list[str] = field(default_factory=list)
     rows: list[tuple[Any, ...]] = field(default_factory=list)
     total_rows: int = 0
+    truncated: bool = False  # the answer held only the first ``total_rows`` rows of a longer result
 
 
 def turn_from(answer: Answer, preview_rows: int = 5) -> Turn:
@@ -123,6 +127,7 @@ def turn_from(answer: Answer, preview_rows: int = 5) -> Turn:
         answer.columns,
         answer.display_rows[:preview_rows],
         len(answer.display_rows),
+        answer.truncated,
     )
 
 
@@ -185,18 +190,21 @@ def _shown(value: Any, column: str) -> str:
     return _one_line(value, 120)
 
 
-def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple]) -> str:
+def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple], truncated: bool = False) -> str:
     if not rows:
         return "The query ran, but no rows matched."
+    # A result cut off at the row cap is not the whole answer, and neither the model nor the reader may take it for one.
+    counted = f"Returned the first {len(rows)} rows of a longer result." if truncated else f"Returned {len(rows)} row(s)."
     if not send_rows():
-        return f"Returned {len(rows)} row(s)."
+        return counted
     # Values come from the database, so they are untrusted and may be long: one line each, capped.
     # Numbers are written the way the table beside the summary shows them, so the two agree.
     preview = "\n".join(" | ".join(_shown(value, column) for value, column in zip(row, columns, strict=False)) for row in rows[:20])
+    total = f"more than {len(rows)}; the result was cut off after {len(rows)} rows, so it is incomplete" if truncated else str(len(rows))
     prompt = (
         f"Question: {question}\n"
         f"Columns: {', '.join(columns)}\n"
-        f"Rows (first {min(len(rows), 20)} of {len(rows)}):\n{preview}"
+        f"Rows (first {min(len(rows), 20)} of {total}):\n{preview}"
     )
     try:
         text = llm.complete(SUMMARY_SYSTEM, prompt).strip()
@@ -204,7 +212,7 @@ def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple]) -
         text = ""
     # Summaries are shown as plain text, so emphasis marks would appear as literal asterisks.
     text = text.replace("**", "").replace("`", "")
-    return text or f"Returned {len(rows)} row(s)."
+    return text or counted
 
 
 def run_query(
@@ -212,6 +220,34 @@ def run_query(
 ) -> tuple[list[str], list[tuple[Any, ...]]]:
     """Run an already-checked query, stopping it if it runs longer than timeout_s."""
     return as_database(con).run(sql, max_rows, timeout_s)
+
+
+def cut_off(
+    db: Any,
+    sql: str,
+    safe_sql: str,
+    rows: list,
+    allowed: set[str],
+    max_rows: int = 200,
+    written_in: str | None = None,
+    timeout_s: float = 20.0,
+) -> bool:
+    """Whether ``rows``, the result of ``safe_sql``, is only the start of a longer result.
+
+    The SQL check replaces a missing or larger limit with the row cap, so a result that fills the cap
+    is either complete or cut short, and the rows alone do not say which. The same query with the cap
+    one row higher does. It is run only in that case: a query whose own limit is at or under the cap
+    is written the same way for both caps, and what it returned is all it asked for.
+    """
+    if len(rows) < max_rows:
+        return False
+    probe = check_sql(sql, allowed, max_rows + 1, dialect=db.dialect, read=written_in)
+    if probe == safe_sql:
+        return False
+    try:
+        return len(db.run(probe, max_rows + 1, timeout_s)[1]) > max_rows
+    except QueryError:
+        return True  # it could not be shown to be complete, so it is not presented as complete
 
 
 def system_prompt(label: str = "DuckDB") -> str:
@@ -237,9 +273,8 @@ def history_text(history: list[Turn]) -> str:
         if turn.kind == "answered":
             lines.append(f"    You answered with: {turn.detail}")
             if turn.rows and send_rows():
-                lines.append(
-                    f"    Result, first {len(turn.rows)} of {turn.total_rows} rows ({', '.join(turn.columns)}):"
-                )
+                total = f"more than {turn.total_rows}" if turn.truncated else str(turn.total_rows)
+                lines.append(f"    Result, first {len(turn.rows)} of {total} rows ({', '.join(turn.columns)}):")
                 lines += ["      " + ", ".join(_show(v) for v in row) for row in turn.rows]
         elif turn.kind == "clarify":
             lines.append(f"    You asked: {_one_line(turn.detail)}")
@@ -353,7 +388,12 @@ def ask(
     if limited:
         answer = Answer(question, False, "Too many questions in a short time. Please wait a moment and ask again.")
     else:
-        answer = _answer(question, con, llm, max_rows, max_attempts, timeout_s, model, history, grant)
+        try:
+            answer = _answer(question, con, llm, max_rows, max_attempts, timeout_s, model, history, grant)
+        except QueryError as err:
+            # The database failed before there was a query to repair: it is down, or it refused to describe
+            # itself. That is an outcome like any other, so it is reported and logged, not raised.
+            answer = Answer(question, False, DATABASE_UNAVAILABLE, error=f"{type(err).__name__}: {_one_line(err)}")
     answer.user = grant.user if grant else None
     if audit is not None:
         if limited:
@@ -374,6 +414,7 @@ def ask(
                 sql=answer.sql,
                 executed_sql=answer.executed_sql,
                 row_count=len(answer.rows),
+                truncated=answer.truncated,
                 attempts=answer.attempts,
                 rejections=answer.rejections + ([answer.error] if answer.error else []),
                 duration_ms=round(1000 * (time.monotonic() - started)),
@@ -440,6 +481,8 @@ def _answer(
             last_error = str(err)
             feedback = f"\nYour previous reply was rejected: {err}. Reply with JSON only.\n"
             continue
+        except QueryError:
+            raise  # describing the schema failed: the database is the problem, not the model (see ask)
         except Exception as err:  # the provider is down, timed out or refused: not something a retry prompt fixes
             return Answer(
                 question,
@@ -526,11 +569,12 @@ def _answer(
             continue
 
         executed = getattr(db, "last_sql", None)
+        truncated = cut_off(db, last_sql, safe_sql, rows, allowed, max_rows, written_in, timeout_s)
         display_rows = [tuple(tidy_value(v) for v in row) for row in rows]
         return Answer(
             question=question,
             answered=True,
-            summary=_summarize(llm, question, columns, display_rows),
+            summary=_summarize(llm, question, columns, display_rows, truncated),
             sql=safe_sql,
             source=source,
             request=None if source == "sql" else request,
@@ -543,6 +587,7 @@ def _answer(
             executed_sql=executed if executed and executed != safe_sql else None,
             rejections=rejections,
             tables_shown=list(shown) if docs is not None else None,
+            truncated=truncated,
         )
 
     limited = grant is not None and grant.restricted

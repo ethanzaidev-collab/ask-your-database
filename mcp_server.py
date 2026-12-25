@@ -17,6 +17,7 @@ except ImportError:  # SDK 1.x used the name FastMCP for the same class
     from mcp.server.fastmcp import FastMCP as MCPServer
 
 from askdb.access import AccessDenied, load_policy
+from askdb.agent import cut_off
 from askdb.audit import open_audit
 from askdb.database import open_database
 from askdb.guard import UnsafeSQL, check_sql
@@ -28,6 +29,10 @@ mcp = MCPServer("ask-your-database")
 MAX_ROWS = 200
 LIMITER = limiter_from_env()  # per user, for this server process; ASKDB_RATE_LIMIT=off disables it
 TOO_MANY = "Rate limit: too many requests in a short time. Wait a moment and try again."
+TRUNCATED = (
+    f"Incomplete: only the first {MAX_ROWS} rows are returned and the result has more. Do not present these rows "
+    "as the whole result. Aggregate, filter or add a LIMIT so that the result fits."
+)
 
 
 def _context():
@@ -64,6 +69,7 @@ def _record(tool: str, grant, started: float, result, label=None, sql=None, requ
             sql=sql,
             executed_sql=result.get("sql") if isinstance(result, dict) else None,
             row_count=len(result.get("rows", [])) if isinstance(result, dict) else 0,
+            truncated=bool(result.get("truncated")) if isinstance(result, dict) else False,
             rejections=[error] if error else [],
             duration_ms=round(1000 * (time.monotonic() - started)),
         )
@@ -87,10 +93,15 @@ def _serve(tool: str, build, request: dict | None = None) -> dict:
     sql = None
     try:
         sql, written_in = build(model, grant)
-        safe_sql = check_sql(sql, db.table_names(), MAX_ROWS, dialect=db.dialect, read=written_in)
+        allowed = db.table_names()
+        safe_sql = check_sql(sql, allowed, MAX_ROWS, dialect=db.dialect, read=written_in)
         columns, raw_rows = db.run(safe_sql, MAX_ROWS)
         rows = [[str(v) if v is not None else None for v in row] for row in raw_rows]
         result = {"sql": getattr(db, "last_sql", None) or safe_sql, "columns": columns, "rows": rows}
+        # A result that fills the row cap may be the start of a longer one; the client is told when it is.
+        result["truncated"] = cut_off(db, sql, safe_sql, raw_rows, allowed, MAX_ROWS, written_in)
+        if result["truncated"]:
+            result["note"] = TRUNCATED
     except AccessDenied as err:
         result = {"error": f"Access denied: {err}"}
     except (SemanticError, VerifiedError) as err:

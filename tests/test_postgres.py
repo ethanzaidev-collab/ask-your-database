@@ -502,3 +502,90 @@ def test_loader_returns_a_url_that_open_database_accepts(pg, monkeypatch):
     finally:
         database.close()
         load_sample(ADMIN_DSN, replace=True)  # restore the full sample for any test that runs after this one
+
+
+# --- found after release: a lost connection was never replaced, and a cut result did not say so ---------
+
+@pytest.fixture
+def own(pg):
+    """A connection of this test's own, under a role of its own, so that losing it disturbs no other test."""
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+
+    role, password = "askdb_reconnect_test", "reconnect_test_only"
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+        if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", [role]).fetchone():
+            admin.execute(f"CREATE ROLE {role} LOGIN")
+        admin.execute(f"ALTER ROLE {role} PASSWORD '{password}'")
+        admin.execute(f"GRANT SELECT ON customers, products, orders, order_items TO {role}")
+    database = PostgresDatabase(make_conninfo(ADMIN_DSN, user=role, password=password))
+    yield database
+    database.close()
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+        admin.execute(f"DROP OWNED BY {role}")
+        admin.execute(f"DROP ROLE {role}")
+
+
+def _terminate(pid):
+    import psycopg
+
+    with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+        admin.execute("SELECT pg_terminate_backend(%s)", [pid])
+
+
+def _order_count(database, log=None):
+    reply = json.dumps({"semantic": {"metrics": ["order_count"]}})
+    return ask("How many orders?", database.session(), Scripted(reply), model=MODEL, audit=log)
+
+
+def test_a_connection_lost_while_idle_is_replaced_and_the_question_answered(own, tmp_path):
+    from askdb.audit import AuditLog
+
+    log = AuditLog(tmp_path / "audit.jsonl")
+    assert _order_count(own, log).rows == [(20000,)]
+    for _ in range(2):  # a restart, a failover, an idle timeout: it can happen any number of times
+        lost = own.conn.info.backend_pid
+        _terminate(lost)
+        answer = _order_count(own, log)  # this, and every question after it, used to raise until the app was restarted
+        assert answer.answered and answer.rows == [(20000,)] and own.conn.info.backend_pid != lost
+    assert [entry["outcome"] for entry in log.read(5)] == ["governed"] * 3  # each one on record
+
+
+def test_a_connection_lost_during_a_query_fails_that_query_once_and_the_next_one_reconnects(own):
+    import threading
+
+    started = time.monotonic()
+    timer = threading.Timer(0.5, _terminate, [own.conn.info.backend_pid])
+    timer.start()
+    with pytest.raises(QueryError):
+        own.run("SELECT pg_sleep(8)")
+    timer.join()
+    assert time.monotonic() - started < 6  # the query is not sent a second time: that would take another 8 seconds
+    assert own.run("SELECT 1 AS one")[1] == [(1,)]
+
+
+def test_a_server_that_is_down_is_reported_and_logged_and_answers_again_when_it_is_back(own, tmp_path):
+    from psycopg.conninfo import make_conninfo
+
+    from askdb.agent import DATABASE_UNAVAILABLE
+    from askdb.audit import AuditLog
+
+    log, good = AuditLog(tmp_path / "audit.jsonl"), own._dsn
+    own._dsn = make_conninfo(good, port=1, connect_timeout=2)  # nothing listens there
+    own.conn.close()
+    with pytest.raises(QueryError, match="could not connect to the database"):
+        own.run("SELECT 1")
+    down = _order_count(own, log)
+    assert not down.answered and down.summary == DATABASE_UNAVAILABLE and down.error.startswith("QueryError: could not connect")
+    own._dsn = good
+    assert _order_count(own, log).rows == [(20000,)]
+    assert [entry["outcome"] for entry in log.read(5)] == ["failed", "governed"]
+
+
+def test_a_result_cut_at_the_row_cap_says_so_on_postgres(pg):
+    daily = {"semantic": {"metrics": ["revenue"], "dimensions": ["order_date"], "order_by": [{"field": "order_date", "dir": "asc"}]}}
+    answer = ask("Show daily revenue", pg.session(), Scripted(json.dumps(daily)), model=MODEL)
+    assert answer.answered and len(answer.rows) == 200 and answer.truncated and answer.sql.endswith("LIMIT 200")
+    monthly = {"semantic": {"metrics": ["revenue"], "dimensions": ["order_month"]}}
+    answer = ask("Show monthly revenue", pg.session(), Scripted(json.dumps(monthly)), model=MODEL)
+    assert len(answer.rows) == 24 and not answer.truncated

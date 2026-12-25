@@ -205,7 +205,7 @@ def test_result_rows_are_never_written(full, log):
         assert row[0] not in text
     assert set(json.loads(text)) == {
         "at", "user", "role", "origin", "database", "question", "outcome", "request", "sql", "executed_sql",
-        "row_count", "attempts", "rejections", "duration_ms", "prev", "hash",
+        "row_count", "truncated", "attempts", "rejections", "duration_ms", "prev", "hash",
     }
 
 
