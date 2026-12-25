@@ -16,7 +16,7 @@ AI Developer (personal demo project, built end to end)
 
 ## Description
 
-Ask a business question in plain English and get the answer, a chart and the exact SQL that ran. Official metrics live in a semantic layer: the model picks from a catalog and code builds the SQL, so "revenue" means the same in every answer. Recurring questions run analyst-reviewed SQL; anything else is labelled for review. Per-user row and column rules, a tamper-evident audit log, read-only by design. Runs on PostgreSQL and DuckDB. Blind tests with Claude: 48/48 held-out questions on the demo shop, 34/34 on the 68-table AdventureWorks. 514 automated tests in CI. Personal demo, synthetic data.
+Ask a business question in plain English and get the answer, a chart and the exact SQL that ran. Official metrics live in a semantic layer: the model picks from a catalog and code builds the SQL, so "revenue" means the same in every answer. Recurring questions run analyst-reviewed SQL; model-written SQL is labelled for review. Per-user row and column rules, a tamper-evident audit log, read-only by design. Runs on PostgreSQL and DuckDB. Blind tests with Claude: 48/48 held-out questions on the demo shop, 34/34 on 68-table AdventureWorks. 514 automated tests in CI. Personal demo, synthetic data.
 
 (599 characters, plain text)
 
