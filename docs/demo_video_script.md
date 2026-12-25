@@ -25,6 +25,10 @@ The numbers on screen were checked against the database with queries written sep
 
 The end card says 495 automated tests, which was the count on the day of recording. The suite has 514 since 25 December 2026; the film was not recorded again for that.
 
+## German captions
+
+`docs/demo.de.mp4` is the same film with German captions and a German end card. Nothing was recorded again: a script finds the captions in the finished film and draws German ones over the bar. The app on the screen is untouched and stays English. The German end card gives no number of tests, so it does not repeat the outdated 495.
+
 ## If you record it again
 
 - Use a real model (an API key, or `python -m askdb.chatgpt_plan login`), not offline mode, and say on the end card which model it was.
@@ -32,3 +36,4 @@ The end card says 495 automated tests, which was the count on the day of recordi
 - Run each question once beforehand and check the answers against the database.
 - Keep personal information off the screen: the demo users are made up, and nothing else should be visible.
 - If you shorten the waits, say so in the video.
+- Make the German version from the new film as well.

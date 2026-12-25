@@ -2,6 +2,8 @@
 
 [![tests](https://github.com/ethanzaidev-collab/ask-your-database/actions/workflows/tests.yml/badge.svg)](https://github.com/ethanzaidev-collab/ask-your-database/actions/workflows/tests.yml)
 
+[Kurzfassung auf Deutsch (short German version)](README.de.md)
+
 Ask a business question in plain English. Get the answer, a chart, and the exact SQL that produced it, from a database the agent can read but never change. Official metrics come from a semantic layer, so "revenue" means the same thing in every answer.
 
 > Demo project by Ethan. It runs on a synthetic online-shop dataset (2,000 customers, 20,000 orders) that the repo generates itself, so there is no client data here.
