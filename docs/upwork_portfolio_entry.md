@@ -1,16 +1,47 @@
 # Upwork portfolio entry
 
-The result below comes from the blind run recorded in the README. Update it if you re-run the eval with another model.
+The fields below fit the limits of Upwork's portfolio form as its help page gave them on 25 December 2026: a title of up to 70 characters, a role of up to 100, a description of up to 600, and up to five skills. The results come from the blind runs recorded in the README. Update them if you re-run the eval with another model, and keep the test count in step with the README.
 
 ## Title
 
 "Ask Your Database" Agent: Plain-English Questions to SQL and Charts
 
+(68 characters)
+
 ## Your role
 
 AI Developer (personal demo project, built end to end)
 
+(54 characters)
+
 ## Description
+
+Ask a business question in plain English and get the answer, a chart and the exact SQL that ran. Official metrics live in a semantic layer: the model picks from a catalog and code builds the SQL, so "revenue" means the same in every answer. Recurring questions run analyst-reviewed SQL; anything else is labelled for review. Per-user row and column rules, a tamper-evident audit log, read-only by design. Runs on PostgreSQL and DuckDB. Blind tests with Claude: 48/48 held-out questions on the demo shop, 34/34 on the 68-table AdventureWorks. 514 automated tests in CI. Personal demo, synthetic data.
+
+(599 characters, plain text)
+
+## Skills to tag
+
+AI Agent Development, Python, SQL, Large Language Model, Data Analysis
+
+Pick the closest names the form offers.
+
+## Content, in this order
+
+1. Cover image: `docs/images/demo-governed-answer.jpg` (the monthly-revenue answer with its chart).
+2. Demo video: `docs/demo.mp4` (1 min 48 s, 5.8 MB, captions on screen, no sound). If the form does not take the file, put it on YouTube and add the link.
+3. `docs/images/demo-verified-query.jpg`
+4. `docs/images/demo-per-user-access.jpg`
+5. `docs/images/demo-audit-log.jpg`
+6. Link: https://github.com/ethanzaidev-collab/ask-your-database
+
+The three further images follow the order of the video. The images are 1920x1080; Upwork recommends 1000x750, so check in the preview what the cover's crop leaves out.
+
+Upwork does not allow contact details in portfolio files or on linked sites. The screenshots and the video show the demo's made-up users (`ana@shop.example` and the like), which are not real addresses but look like them.
+
+## Longer description
+
+Too long for the portfolio form. For a proposal, a cover letter or a profile that allows more.
 
 **Problem.** Business teams wait hours or days for an analyst to answer simple data questions, and generic chatbots can't be trusted near a production database: they write confident SQL that computes the wrong number.
 
@@ -21,14 +52,3 @@ AI Developer (personal demo project, built end to end)
 **Stack.** Python, PostgreSQL, DuckDB, sqlglot, YAML semantic layer, Streamlit, MCP, Anthropic and OpenAI APIs.
 
 This is a personal demo project on a synthetic dataset. No client data is used.
-
-## Skills to tag
-
-AI Agent Development, Python, SQL, Data Analysis, Large Language Model, API Integration
-
-## Attachments
-
-1. Cover image: `docs/images/demo-governed-answer.jpg` (the monthly-revenue answer with its chart).
-2. Demo video: `docs/demo.mp4` (1 min 48 s, captions on screen, no sound). Upload the file, or put it on YouTube and paste the link.
-3. More images if the form allows: `demo-verified-query.jpg`, `demo-per-user-access.jpg`, `demo-audit-log.jpg` in `docs/images/`.
-4. Link to the GitHub repository.
