@@ -8,6 +8,7 @@ so they share no code with the SQL rewriting they are checking.
 
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 import duckdb
@@ -506,6 +507,10 @@ def test_app_switching_user_filters_answers_clears_the_conversation_and_gates_th
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "offline")
     st.cache_resource.clear()  # earlier tests may have cached another audit log path
+
+    # Anybody who can open the app can pick any user, so it must not answer to the whole network.
+    settings = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text())
+    assert settings["server"]["address"] == "localhost"
 
     def press(app, label):
         next(b for b in app.button if b.label == label).click().run()

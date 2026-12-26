@@ -26,6 +26,11 @@ showSidebarBorder = true
 backgroundColor = "#F3F5F7"
 secondaryBackgroundColor = "#FFFFFF"
 
+[server]
+# This machine only. The app has no sign-in: whoever can open it can pick any user in the sidebar, and asks on the key
+# or the ChatGPT plan of whoever started it. Streamlit itself would listen on every network address.
+address = "localhost"
+
 [client]
 # No "Deploy" button or developer menu: this is an app for people asking questions.
 toolbarMode = "minimal"

@@ -107,6 +107,8 @@ streamlit run app.py
 
 Ohne API-Schlüssel startet die Anwendung im Offline-Demomodus. Er beantwortet die fünf Beispielfragen der Startseite mit fest hinterlegten Anfragen. In der Seitenleiste wechseln Sie unter „Signed in as“ zwischen den Demo-Nutzern und sehen, wie dieselbe Frage andere Daten liefert.
 
+Die Anwendung ist nur auf diesem Rechner erreichbar, denn sie hat keine Anmeldung.
+
 Alles Weitere steht im englischen README: [Run it](README.md#run-it), [PostgreSQL](README.md#postgresql), [MCP server](README.md#mcp-server) und [Adapting it to a real database](README.md#adapting-it-to-a-real-database).
 
 ## Bekannte Grenzen

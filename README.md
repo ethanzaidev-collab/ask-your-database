@@ -344,6 +344,8 @@ streamlit run app.py
 
 Use the "Signed in as" box in the sidebar to switch between the demo users and see the same question return different data. Set `ACCESS_POLICY` to use your own policy file, and `AUDIT_LOG` to move the log.
 
+The app answers on this machine only (`address` in `.streamlit/config.toml`). It has no sign-in, and whoever can open it can pick any user and asks on your key or plan. Put your own sign-in in front of it before you let others reach it.
+
 No API key? The app still starts in **offline demo mode**, which answers the five sample questions on the start page with fixed requests. That mode is for trying the interface; it is not a model.
 
 ### Use your ChatGPT plan instead of an API key
