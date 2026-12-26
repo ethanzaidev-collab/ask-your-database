@@ -6,6 +6,10 @@ A question passes when the agent's rows match the reference query's rows:
 row order and column order are ignored, numbers match within half a cent, and
 extra columns in the answer are allowed as long as every reference column is
 there. Questions marked expect_refusal pass when the agent declines.
+
+With --save FILE every reply of the model is kept, in the form eval/replay_eval.py reads, and the
+one-sentence summaries, which are not graded, are not requested. Each question is asked once. If the
+provider fails, which is no answer, the run stops; the same command goes on with the questions left.
 """
 
 from __future__ import annotations
@@ -190,11 +194,65 @@ def report(results: list[tuple[dict, object, bool]]) -> int:
     return passed
 
 
+class Recorder:
+    """Passes requests on to the model and keeps its replies. Summaries are not graded, so none is requested."""
+
+    def __init__(self, llm) -> None:
+        self.llm, self.replies, self.failure = llm, [], None
+
+    def complete(self, system: str, user: str) -> str:
+        if system.startswith("[summary]"):
+            return ""
+        try:
+            text = self.llm.complete(system, user)
+        except Exception as err:
+            self.failure = err
+            raise
+        try:
+            self.replies.append(json.loads(text[text.find("{") : text.rfind("}") + 1]))
+        except ValueError:
+            self.replies.append(text)  # not JSON: kept as it came, and it fails in the replay as it did here
+        return text
+
+
+def entry(case: dict, replies: list, answer, ok: bool, model) -> dict:
+    """What is saved for one question: the first attempt as the replay reads it, then what the app's retry added."""
+    first, rest = replies[0], replies[1:]
+    out = {"id": case["id"], "reply": first}
+    looked = isinstance(first, dict) and "tables" in first and not {"verified", "semantic", "sql", "clarify"} & set(first)
+    if looked and rest and model.schema_docs is not None and model.schema_docs.known(first["tables"]):
+        out["then"] = rest.pop(0)  # a second look at the schema, which is part of the first attempt
+    if rest:
+        out["retry"] = rest
+    return out | {"attempts": answer.attempts, "passed": ok}
+
+
+def record(cases: list[dict], con, llm, model, path: Path) -> int:
+    saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    done = {e["id"] for e in saved}
+    for case in cases:
+        if case["id"] in done:
+            continue
+        recorder = Recorder(llm)
+        answer = ask(case["question"], con.cursor(), recorder, model=model, history=case_history(case, con, model))
+        if recorder.failure is not None:
+            print(f"Stopped at {case['id']}: {answer.error}\nNothing was saved for it. Run the same command again to go on.")
+            return 2
+        saved.append(entry(case, recorder.replies, answer, grade(case, answer, con), model))
+        path.write_text("[\n" + ",\n".join(json.dumps(e, ensure_ascii=False) for e in saved) + "\n]\n", encoding="utf-8")
+        print(f"{'PASS' if saved[-1]['passed'] else 'FAIL'}  {case['id']}  attempts {answer.attempts}", flush=True)
+    passed = sum(e["passed"] for e in saved)
+    retried = sum(e["attempts"] > 1 for e in saved)
+    print(f"{passed}/{len(saved)} passed with the app's one retry, which {retried} questions used. First attempts: replay {path.name}.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--split", choices=("dev", "test", "all"), default="all")
     parser.add_argument("--suite", choices=tuple(SUITES), default="shop")
     parser.add_argument("--use-chatgpt-plan", action="store_true", help="run this batch on the signed-in ChatGPT plan")
+    parser.add_argument("--save", type=Path, help="keep the model's replies in this file, for eval/replay_eval.py")
     args = parser.parse_args()
     con, model = open_suite(args.suite)
     llm = get_llm()
@@ -206,6 +264,8 @@ def main() -> int:
         # account holder's express go-ahead, not a provider picked up automatically.
         print("This would run the whole eval on your ChatGPT plan. Pass --use-chatgpt-plan to do that on purpose, or set an API key.")
         return 1
+    if args.save:
+        return record(load_cases(args.split, args.suite), con, llm, model, args.save)
     results = []
     for case in load_cases(args.split, args.suite):
         answer = ask(case["question"], con.cursor(), llm, model=model, history=case_history(case, con, model))

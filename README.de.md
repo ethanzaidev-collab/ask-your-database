@@ -39,7 +39,7 @@ Auf Englisch ausführlicher: [How it works](README.md#how-it-works), [Safety](RE
 
 ## Ergebnisse
 
-Zwei Datenbanken, jede mit eigenen Fragen. Blindtests am 24. Dezember 2026 mit Claude, ein Versuch je Frage, ohne Wiederholung.
+Zwei Datenbanken, jede mit eigenen Fragen. Blindtests am 24. Dezember 2026 mit Claude, ein Versuch je Frage, ohne Wiederholung. Die folgenden Tabellen stammen aus diesen Läufen. Später beantwortete ein GPT-Modell dieselben Fragen. Seine Ergebnisse stehen [am Ende dieses Abschnitts](#dieselben-fragen-mit-einem-gpt-modell).
 
 ### AdventureWorks, 68 Tabellen
 
@@ -78,6 +78,21 @@ Auf welchem Weg geantwortet wurde, über beide Läufe: 28 der 30 Antworten auf l
 Die Kategorie mit den freigegebenen Abfragen umfasst 14 Fragen von drei Arten, und alle wurden auf dem vorgesehenen Weg beantwortet. Bei den 8 Fragen, die genau das verlangen, was eine freigegebene Abfrage beantwortet, wurde diese Abfrage unverändert ausgeführt. Die 5 Beinahe-Treffer wurden mit angepasstem SQL beantwortet und zur Prüfung gekennzeichnet. Und 1 Frage, die nur ähnlich klingt („refund rate“), ging an die zentral definierte Kennzahl.
 
 **Wie gemessen wurde.** Eine neue Claude-Sitzung bekam genau den Prompt, den Katalog, das Schema und den Gesprächsverlauf, die die Anwendung sendet, und sonst nichts. Die Referenzabfragen sah sie nicht. Die Rohantworten des Modells sind gespeichert und durchlaufen bei jedem Push die echte Verarbeitungskette der Anwendung. Wie diese Zahlen einzuordnen sind, steht unter [Bekannte Grenzen](#bekannte-grenzen).
+
+### Dieselben Fragen mit einem GPT-Modell
+
+Am 26. Dezember 2026 wurden alle 127 Fragen einmal mit `gpt-6.2-sol` über ein ChatGPT-Abonnement gestellt. Dieser Lauf ging live durch den Code der Anwendung, mit einer eigenen Anfrage je Frage. Die Prompts waren dieselben wie in den Läufen mit Claude, und für GPT wurde nichts angepasst.
+
+| Fragen | Claude | `gpt-6.2-sol` |
+|---|---|---|
+| AdventureWorks, Entwicklung | 12/12 | 12/12 |
+| AdventureWorks, Test (zurückgehalten) | 34/34 | 34/34 |
+| Shop, Entwicklung | 33/33 | 33/33 |
+| Shop, Test (zurückgehalten) | 48/48 | 48/48 |
+
+- **Was das zeigt.** Der Katalog und die Prompts sind mit Claude entstanden und abgestimmt worden. Sie funktionierten unverändert auch mit dem Modell eines anderen Anbieters. Eine Rangfolge der beiden Modelle ergibt sich daraus nicht: Wenn beide alles richtig beantworten, können die Fragen sie nicht unterscheiden.
+- **Wo GPT einen anderen Weg nahm.** Bei 124 der 127 Fragen gingen beide Modelle denselben Weg. Von den 8 Shop-Fragen, die genau das verlangen, was eine freigegebene Abfrage beantwortet, führte GPT diese Abfrage bei 6 aus und schrieb bei 2 eigenes SQL. Die Zahlen waren dieselben. Der Nutzer bekommt dann aber eine zur Prüfung gekennzeichnete Antwort, obwohl es eine freigegebene gab. Auch bei 1 leichten Frage, die eine zentral definierte Kennzahl abdeckt, schrieb es SQL.
+- **Die genannten Grenzen gelten weiter:** derselbe Autor, eine öffentliche Beispieldatenbank, wiederverwendete Testfragen. Das ist ein einziger Lauf mit einem einzigen Modell, und ein Anbieter kann ändern, was hinter einem Modellnamen steht. Andere GPT-Modelle wurden nicht bewertet.
 
 Wie Sie die Zahlen reproduzieren, steht im englischen README unter [Measuring accuracy](README.md#measuring-accuracy).
 
@@ -136,7 +151,7 @@ Alle Testfragen, Kataloge und Beispieldaten sind auf Englisch. Mit deutschen Fra
 - **Es gelten die [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) von OpenAI,** und zwar für alle, die eine Anwendung mit dieser Funktion pflegen, und für alle, die sie nutzen. Für dieses Projekt sind vor allem diese Punkte maßgeblich: Eine Anmeldung darf nur der Person dienen, die sich angemeldet hat, nie den Fragen anderer. Es ist nicht erlaubt, zwischen Konten zu wechseln oder Konten zusammenzulegen, um ein Nutzungslimit auszudehnen. Die Tokens bleiben auf dem Rechner dieser Person. Die Nutzung des Abonnements darf den Nutzer nichts zusätzlich kosten. Automatische Läufe und Läufe im Hintergrund brauchen die ausdrückliche Zustimmung des Nutzers. Deshalb verweigert das Messprogramm die Nutzung eines Abonnements, solange man sie nicht eigens verlangt.
 - **Es ist also für eine Person auf ihrem eigenen Rechner gedacht.** Beim Nutzerwechsel in der Demo probiert eine einzige Person vier Rollen aus. Eine Installation, die andere nutzen, über eine persönliche Anmeldung zu betreiben, ist genau das, was die Bedingungen ausschließen. Dafür braucht es einen API-Schlüssel oder die Zustimmung von OpenAI für eine gehostete Anwendung.
 - OpenAI bezeichnet die Funktion als Vorschau. Die Seite für Nutzer nennt die Tarife Go, Plus, Pro und Business, der Artikel für Entwickler nennt Plus und Pro. Ob Ihr Tarif dazu berechtigt, sehen Sie bei der Anmeldung.
-- Die Genauigkeit wurde mit Claude gemessen, in Blindtests innerhalb einer Claude-Sitzung und nicht über die API. Kein Modell, das über ein ChatGPT-Abonnement erreicht wird, wurde bewertet. Von einem Dutzend live gestellter Fragen wurden alle beantwortet. Das zeigt, dass die Verbindung funktioniert, nicht aber, wie genau die Antworten sind.
+- Von den Modellen, die ein ChatGPT-Abonnement bietet, wurde eines bewertet: `gpt-6.2-sol`, in [einem Lauf mit 127 Fragen](#dieselben-fragen-mit-einem-gpt-modell). Die Anwendung wählt das Modell aus der Liste, die Ihr Konto erhält. Bei Ihnen kann es also ein anderes sein, und für die anderen gibt es keine Angaben zur Genauigkeit. Mit `CHATGPT_MODEL` legen Sie das Modell selbst fest.
 - OpenAI gibt an, dass die Anwendung durch die Nutzung des Abonnements keinen Zugriff auf Ihre ChatGPT-Unterhaltungen oder Erinnerungen erhält. Die Seiten zu dieser Funktion sagen nicht, wie diese Anfragen aufbewahrt oder verwendet werden. Prüfen Sie deshalb die Dateneinstellungen Ihres Kontos, bevor Sie nach etwas Vertraulichem fragen.
 - Dieses Projekt ist weder mit OpenAI verbunden noch von OpenAI gebilligt oder empfohlen.
 

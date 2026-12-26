@@ -248,7 +248,7 @@ The model provider receives the question, the catalog, table and column names wi
 
 ## Results
 
-Two databases, each with its own questions. Blind runs on 24 December 2026, using Claude, one attempt per question with no retry.
+Two databases, each with its own questions. Blind runs on 24 December 2026, using Claude, one attempt per question with no retry. The tables below are from those runs. A GPT model answered the same questions later; its results are [at the end of this section](#the-same-questions-on-a-gpt-model).
 
 ### AdventureWorks, 68 tables
 
@@ -308,10 +308,29 @@ Read these numbers with care:
 - The questions and reference queries were written by the same author as the system.
 - 40 of the 48 test questions were also the held-out set for the previous version of the prompt, which scored 40/40 on them. A held-out set that is reused across versions is less blind each time. The 8 verified-tier test questions are new and were run once.
 - The verified tier measures whether the agent picks, parameterises or adapts a verified query correctly. For the 8 exact cases the SQL is supplied, so they say nothing about SQL writing.
-- Each split was answered in one model session, not as separate API calls, and inside a Claude session instead of through the API.
+- In the Claude runs, each split was answered in one model session, not as separate API calls, and inside a Claude session instead of through the API.
 - Whether a question "should" get a clarifying question is a judgement call. The five should-ask cases were chosen to be plainly ambiguous.
 - Finding the closest verified queries by word overlap was tuned on six queries. A library of hundreds would need a stronger search.
 - Grading ignores row and column order, compares numbers within half a cent, and accepts extra columns beside the reference ones.
+
+### The same questions on a GPT model
+
+On 26 December 2026 all 127 questions were asked once on `gpt-6.2-sol`, through a ChatGPT plan. This was a live run through the app's own code, with one separate request per question. The prompts were the ones from the Claude runs, and nothing was adjusted for GPT.
+
+| Questions | Claude | `gpt-6.2-sol` |
+|---|---|---|
+| AdventureWorks, dev | 12/12 | 12/12 |
+| AdventureWorks, test (held out) | 34/34 | 34/34 |
+| Shop, dev | 33/33 | 33/33 |
+| Shop, test (held out) | 48/48 | 48/48 |
+
+- **First attempts.** The app may ask the model once more when a query fails. No question needed that.
+- **What it shows.** The catalog and the prompts were written and tuned with Claude, and they carried over to another provider's model unchanged. It does not rank the two models: when both get everything right, the questions cannot tell them apart.
+- **Where GPT took another path.** On 124 of the 127 questions both models took the same path. Of the 8 shop questions that ask what a verified query answers, GPT ran that query for 6 and wrote its own SQL for 2. The numbers were the same, but the reader gets an answer labelled for review where a signed one existed. It also wrote SQL for 1 easy question that a governed metric covers.
+- **Would the grader notice a wrong answer?** As a check, every reply was graded against the question before it. 116 of the 127 failed. The other 11 were a refusal graded on another question to refuse, or a clarifying question graded on another vague one, which is correct. No answer with data passed on the wrong question.
+- **The caveats above still apply:** the same author, a public sample database, reused test questions. This is one run of one model, and a provider can change what stands behind a model name. Other GPT models have not been evaluated.
+
+The replies are in `eval/chatgpt_run_dev.json`, `eval/chatgpt_run_test.json` and the two `eval/adventureworks_chatgpt_run_*.json` files, and `eval/replay_eval.py` replays them like the others. CI replays the Claude runs only.
 
 ## Run it
 
@@ -350,7 +369,7 @@ What to know before relying on it:
 - **OpenAI's [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) apply,** to whoever maintains an app with this feature and by using it. The ones that shape this project: a sign-in may only serve the person who signed in, never other people's questions; no rotating or pooling accounts to stretch a limit; tokens stay on that person's own machine; plan usage must cost the user nothing extra; and automated or background runs need the user's express go-ahead, which is why the eval runner refuses to use a plan unless told to.
 - **So it is for one person on their own machine.** The demo's user switcher is one person trying four roles. Putting one sign-in behind a deployment that other people use is exactly what the terms rule out: that needs an API key, or OpenAI's approval for a hosted app.
 - OpenAI describes the feature as a preview. Its user-facing page names Go, Plus, Pro and Business plans; its developer article names Plus and Pro. The sign-in tells you whether yours qualifies.
-- The accuracy figures below were measured with Claude, in blind runs inside a Claude session and not through the API. No model reached through a ChatGPT plan has been evaluated: a dozen live questions all came back answered, which shows the plumbing works, not how accurate the answers are.
+- One of the models a ChatGPT plan offers has been evaluated: `gpt-6.2-sol`, in [one run of 127 questions](#the-same-questions-on-a-gpt-model). The app picks the model from the list your account gets, so yours may be another one, and for the others there are no accuracy figures. Set `CHATGPT_MODEL` to choose.
 - OpenAI states that plan usage gives the app no access to your ChatGPT conversations or memories. Its pages on this feature do not say how these requests are retained or used, so check your account's data settings before asking about anything sensitive.
 - This project is not affiliated with or endorsed by OpenAI.
 
@@ -400,6 +419,7 @@ Connect with a role that can only `SELECT` the tables you want exposed. The agen
 
 ```bash
 python eval/run_eval.py --split test          # live run, needs an API key
+python eval/run_eval.py --split test --save replies.json   # the same, keeping the replies for a replay
 python eval/replay_eval.py eval/blind_run_test.json   # replay saved replies, no key needed
 python eval/replay_eval.py eval/adventureworks_blind_run_test.json --suite adventureworks
 ```
