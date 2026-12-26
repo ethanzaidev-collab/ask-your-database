@@ -1,6 +1,6 @@
 # Portfolio-Eintrag auf Deutsch
 
-Deutsche Fassung von [upwork_portfolio_entry.md](upwork_portfolio_entry.md) für Profilseiten auf Projektplattformen. Die Ergebnisse stammen aus den Blindtests, die im README beschrieben sind. Wird neu gemessen, ändern sich beide Fassungen. Die Begriffe folgen dem [Glossar](glossary_de.md).
+Deutsche Fassung von [portfolio_entry.md](portfolio_entry.md) für Profilseiten auf Projektplattformen. Die Ergebnisse stammen aus den Blindtests, die im README beschrieben sind. Wird neu gemessen, ändern sich beide Fassungen. Die Begriffe folgen dem [Glossar](glossary_de.md).
 
 ## Titel
 

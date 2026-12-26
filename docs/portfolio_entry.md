@@ -1,6 +1,6 @@
-# Upwork portfolio entry
+# Portfolio entry
 
-The fields below fit the limits of Upwork's portfolio form as its help page gave them on 25 December 2026: a title of up to 70 characters, a role of up to 100, a description of up to 600, and up to five skills. The results come from the blind runs recorded in the README. Update them if you re-run the eval with another model, and keep the test count in step with the README.
+The fields below are kept within the limits of a typical portfolio form: a title of up to 70 characters, a role of up to 100, a description of up to 600, and up to five skills. The results come from the blind runs recorded in the README. Update them if you re-run the eval with another model, and keep the test count in step with the README.
 
 ## Title
 
@@ -35,9 +35,9 @@ Pick the closest names the form offers.
 5. `docs/images/demo-audit-log.jpg`
 6. Link: https://github.com/ethanzaidev-collab/ask-your-database
 
-The three further images follow the order of the video. The images are 1920x1080; Upwork recommends 1000x750, so check in the preview what the cover's crop leaves out.
+The three further images follow the order of the video. The images are 1920x1080. A form may crop the cover to 4:3, so check in the preview what the cover's crop leaves out.
 
-Upwork does not allow contact details in portfolio files or on linked sites. The screenshots and the video show the demo's made-up users (`ana@shop.example` and the like), which are not real addresses but look like them.
+Some sites do not allow contact details in portfolio files or on linked pages. The screenshots and the video show the demo's made-up users (`ana@shop.example` and the like), which are not real addresses but look like them.
 
 ## Longer description
 

@@ -169,7 +169,7 @@ def check_readme() -> None:
 
 
 def check_portfolio_entry() -> None:
-    de, en = read("docs/portfolio_entry_de.md"), read("docs/upwork_portfolio_entry.md")
+    de, en = read("docs/portfolio_entry_de.md"), read("docs/portfolio_entry.md")
 
     def paragraph(text: str, start: str) -> str:
         found = [line for line in text.splitlines() if line.startswith(start)]

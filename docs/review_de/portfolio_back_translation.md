@@ -1,6 +1,6 @@
 # Portfolio entry in German
 
-German version of [upwork_portfolio_entry.md](upwork_portfolio_entry.md) for profile pages on project platforms. The results come from the blind tests described in the README. If measurements are taken again, both versions change. The terms follow the [glossary](glossary_de.md).
+German version of [portfolio_entry.md](portfolio_entry.md) for profile pages on project platforms. The results come from the blind tests described in the README. If measurements are taken again, both versions change. The terms follow the [glossary](glossary_de.md).
 
 ## Title
 
