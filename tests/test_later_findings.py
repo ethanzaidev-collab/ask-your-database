@@ -1,4 +1,4 @@
-"""Regression tests for two defects found after release (25 December 2026).
+"""Regression tests for three defects found after release (25 and 26 December 2026).
 
 1. A result longer than the row cap was cut to the cap without a word. "Show daily revenue" came back
    with the first 200 of 717 days, drawn as a line that stops in July 2024, under the label of a
@@ -6,8 +6,11 @@
 2. A database that could not be reached raised out of ask(): no answer, and no entry in the audit log.
    With PostgreSQL that happened for good after one lost connection, because the app keeps a single
    connection and never replaced it. The reconnecting itself is tested in test_postgres.py.
+3. The model that writes the summary sees the first 20 rows. For a longer result it named the highest and
+   lowest of those 20 as if they were the highest and lowest of the whole result.
 """
 
+import datetime
 import json
 import sys
 from pathlib import Path
@@ -20,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 from test_access import MARIA, TABLES, full  # noqa: E402, F401 - fixtures
 
 from askdb.access import load_policy  # noqa: E402
-from askdb.agent import DATABASE_UNAVAILABLE, ask, history_text, turn_from  # noqa: E402
+from askdb.agent import DATABASE_UNAVAILABLE, _summarize, ask, history_text, turn_from  # noqa: E402
 from askdb.audit import AuditLog  # noqa: E402
 from askdb.database import QueryError  # noqa: E402
 from askdb.llm import OfflineDemoLLM  # noqa: E402
@@ -214,3 +217,56 @@ def test_an_unreachable_database_is_an_outcome_that_is_reported_and_logged(tmp_p
     assert "language model" not in answer.summary and llm.prompts == []  # the model was never the problem, nor asked
     entry = log.read(1)[0]
     assert entry["outcome"] == "failed" and entry["question"] == "Revenue by category" and entry["rejections"] == [answer.error]
+
+
+# --- 3. the highest and lowest of the first rows, told as those of the result -----------------------
+
+def after_the_preview(prompt):
+    """What the model is given below the first 20 rows."""
+    lines = prompt.splitlines()
+    return lines[next(i for i, line in enumerate(lines) if line.startswith("Rows (first")) + 21 :]
+
+
+def test_the_summary_is_given_the_extremes_of_every_row_not_of_the_first_twenty(full):  # noqa: F811
+    sql = "SELECT name, signup_date FROM customers WHERE country = 'Germany' ORDER BY name"
+    llm = Scripted({"sql": sql})
+    answer = ask("List all customers in Germany with their signup date", full.session(), llm, model=MODEL)
+    earliest, latest = (full.scalar(f"SELECT {f}(signup_date) FROM customers WHERE country = 'Germany'") for f in ("MIN", "MAX"))
+    dates = [row[1] for row in answer.rows]
+    assert len(dates) > 20 and (min(dates), max(dates)) == (earliest, latest)
+    assert min(dates[:20]) != earliest and max(dates[:20]) != latest  # the first rows alone would mislead, as they did
+    heading, lowest, highest, last = after_the_preview(llm.summaries[0])
+    assert heading == f"Over all {len(dates)} rows:"
+    assert lowest.startswith("lowest signup_date") and lowest.endswith(f" | {earliest}")
+    assert highest.startswith("highest signup_date") and highest.endswith(f" | {latest}")
+    assert last == f"last row: {answer.rows[-1][0]} | {answer.rows[-1][1]}"
+
+
+def test_the_extremes_of_a_cut_result_are_not_offered_as_those_of_the_whole(full):  # noqa: F811
+    llm = Scripted(DAILY)
+    answer = ask("Show daily revenue", full.session(), llm, model=MODEL)
+    heading, *_, highest, last = after_the_preview(llm.summaries[0])
+    assert answer.truncated and heading == "Among the 200 rows returned, not the whole result:"
+    best = max((row for row in answer.display_rows if row[1] is not None), key=lambda row: row[1])  # some days sold nothing
+    assert highest == f"highest revenue: {best[0]} | {best[1]:,.2f}" and last.startswith(f"last row: {answer.rows[-1][0]} | ")
+
+
+def test_extremes_are_given_only_where_they_mean_something():
+    llm, day = Scripted(None), datetime.date(2025, 1, 1)
+    columns = ["customer_id", "order_year", "name", "active", "mixed", "empty", "score", "growth_pct"]
+    rows = [(n, 2025, f"c{n}", True, day if n % 2 else n, None, float("nan") if n == 0 else n % 7, None if n == 0 else n / 4) for n in range(30)]
+    _summarize(llm, "q", columns, rows)
+    assert after_the_preview(llm.summaries[0]) == [
+        "Over all 30 rows:",
+        "lowest score (one of 4 rows with this value): 7 | 2025 | c7 | True | 2025-01-01 | None | 0 | 1.75%",
+        "highest score (one of 4 rows with this value): 6 | 2025 | c6 | True | 6 | None | 6 | 1.50%",
+        "lowest growth_pct: 1 | 2025 | c1 | True | 2025-01-01 | None | 1 | 0.25%",
+        "highest growth_pct: 29 | 2025 | c29 | True | 2025-01-01 | None | 1 | 7.25%",
+        "last row: 29 | 2025 | c29 | True | 2025-01-01 | None | 1 | 7.25%",
+    ]
+    _summarize(llm, "q", ["n"], [(n,) for n in range(20)])  # everything is listed, so nothing is added
+    assert llm.summaries[1].splitlines()[-1] == "19"
+    _summarize(llm, "q", [f"m{i}" for i in range(9)], [(n,) * 9 for n in range(21)])  # a wide result does not grow without end
+    assert len(after_the_preview(llm.summaries[2])) == 1 + 2 * 5 + 1
+    _summarize(llm, "q", ["at"], [(day,), (datetime.datetime(2025, 1, 2, 9),)] * 11)  # cannot be put in order: left out, not an error
+    assert after_the_preview(llm.summaries[3]) == ["Over all 22 rows:", "last row: 2025-01-02 09:00:00"]

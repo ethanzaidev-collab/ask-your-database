@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import numbers
 import os
@@ -64,6 +65,9 @@ it starts and ends) with at most four numbers.
 Quote numbers exactly as they appear in the rows. Do not calculate new ones: no totals,
 differences, averages or percentages of your own, because the rows are rounded for reading.
 Use only the rows you are given. Do not mention SQL, tables or columns.
+When only the first rows of a longer result are listed, the rows with the lowest and highest values
+and the last row follow them. Take the headline from those: a value that is the highest, lowest or
+last among the first rows says nothing about the rest. What is not given there, you do not know.
 """
 
 MAX_HISTORY_TURNS = 6
@@ -190,6 +194,43 @@ def _shown(value: Any, column: str) -> str:
     return _one_line(value, 120)
 
 
+PREVIEW_ROWS, EXTREME_COLUMNS = 20, 5  # what the summary is written from: at most 20 rows, and 2 x 5 + 1 more of a longer result
+
+
+def _beyond_the_preview(columns: list[str], rows: list[tuple], truncated: bool) -> str:
+    """The rows with the lowest and highest values, and the last one, of a result longer than the preview.
+
+    The model sees only the first rows. Asked for the highest and lowest, it used to name those of the
+    first rows as if they were those of the result, so they are looked up here, over every row.
+    """
+    out = []
+    for position, column in enumerate(columns):
+        name = str(column).lower()
+        if name in ("id", "year") or name.endswith(("_id", "_year")):
+            continue  # numbers that name something; the largest customer number is no finding
+        held = [row for row in rows if row[position] is not None and row[position] == row[position]]  # NaN is not itself
+        values = [row[position] for row in held]
+        numeric = all(isinstance(v, (numbers.Real, Decimal)) and not isinstance(v, bool) for v in values)
+        if not values or not (numeric or all(isinstance(v, datetime.date) for v in values)):
+            continue
+        try:
+            ends = (("lowest", min(values)), ("highest", max(values)))
+        except TypeError:  # dates with and without a time cannot be compared
+            continue
+        for word, value in ends:
+            same = values.count(value)
+            tie = f" (one of {same} rows with this value)" if same > 1 else ""
+            out.append(f"{word} {column}{tie}: {_row_text(held[values.index(value)], columns)}")
+        if len(out) == 2 * EXTREME_COLUMNS:
+            break
+    scope = f"Among the {len(rows)} rows returned, not the whole result" if truncated else f"Over all {len(rows)} rows"
+    return "\n".join([f"\n{scope}:", *out, f"last row: {_row_text(rows[-1], columns)}"])
+
+
+def _row_text(row: tuple, columns: list[str]) -> str:
+    return " | ".join(_shown(value, column) for value, column in zip(row, columns, strict=False))
+
+
 def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple], truncated: bool = False) -> str:
     if not rows:
         return "The query ran, but no rows matched."
@@ -199,12 +240,14 @@ def _summarize(llm: LLM, question: str, columns: list[str], rows: list[tuple], t
         return counted
     # Values come from the database, so they are untrusted and may be long: one line each, capped.
     # Numbers are written the way the table beside the summary shows them, so the two agree.
-    preview = "\n".join(" | ".join(_shown(value, column) for value, column in zip(row, columns, strict=False)) for row in rows[:20])
+    preview = "\n".join(_row_text(row, columns) for row in rows[:PREVIEW_ROWS])
+    if len(rows) > PREVIEW_ROWS:
+        preview += _beyond_the_preview(columns, rows, truncated)
     total = f"more than {len(rows)}; the result was cut off after {len(rows)} rows, so it is incomplete" if truncated else str(len(rows))
     prompt = (
         f"Question: {question}\n"
         f"Columns: {', '.join(columns)}\n"
-        f"Rows (first {min(len(rows), 20)} of {total}):\n{preview}"
+        f"Rows (first {min(len(rows), PREVIEW_ROWS)} of {total}):\n{preview}"
     )
     try:
         text = llm.complete(SUMMARY_SYSTEM, prompt).strip()
