@@ -30,7 +30,8 @@ SHORTENED = {
     "Lizenz": "License",
 }
 LIMITS = "Bekannte Grenzen"
-# The English README names its limits where they belong. Each of these lines opens a list that the German one gives in full.
+# The English README names its limits where they belong, and its "Known limits" only sums them up. Each of these lines
+# opens a list that the German one gives in full.
 LISTS = {
     "Zugriffsregeln und Protokoll": "What this does not do:",
     "Messung mit AdventureWorks": "Read these with more care than the shop numbers:",
